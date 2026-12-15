@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.6.0] - In development
+## [0.6.0] - 2026-12-15
 ### Added
 - CPU-only local GGUF inference through pinned `llama-rs 0.24.0` with default features disabled.
 - Tauri model load, message generation, unload, and status commands.
@@ -18,11 +18,11 @@
 - Only models supported by the selected inference runtime will load; a successful GGUF import does not guarantee architecture/tensor compatibility.
 - No training, dataset preparation, checkpoint workflow, remote model downloads, or packaged desktop inference smoke test is included.
 ### Verification
-- Branch: `feature/0.6.0-local-inference-chat`.
+- PR #3 merged into `main` with merge commit `1b8993fb02f2f9af912c360a2eb1c4f7e18663ff`.
 - Initial CI run **49629109456** completed with frontend syntax passing but both Windows and Ubuntu Rust jobs failing at `cargo fmt --check`; the same single formatting difference in `inference.rs` caused both failures, so Rust tests and Cargo check were skipped.
-- Corrected the formatting on this feature branch. A fresh CI run is required before the milestone can be considered validated.
-- No local Rust formatting, tests, or build result is claimed.
-- A true end-to-end inference test requires a compatible GGUF fixture/model and is not part of the existing automated workflow.
+- Corrected formatting on the feature branch; final PR CI run **49630637631** passed frontend syntax and Windows/Ubuntu Rust formatting, unit tests, and Cargo check.
+- PR CI is the validation evidence; no local Rust formatting, tests, or build result is claimed.
+- A true end-to-end inference test against a compatible real GGUF model remains outstanding and is not part of the existing automated workflow.
 
 ## [0.5.0] - 2026-12-15
 ### Added
