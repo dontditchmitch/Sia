@@ -93,5 +93,6 @@ The initial 0.6.0 CI run (**49629109456**) exposed a formatting issue. It was co
 - [0.4.0 local storage and settings update dump](docs/update-dumps/v0.4.0-local-storage-and-settings.md)
 - [0.5.0 initial model engine update dump](docs/update-dumps/v0.5.0-initial-model-engine.md)
 - [0.6.0 local inference and chat update dump](docs/update-dumps/v0.6.0-local-inference-chat.md)
+- [0.6.1 persistent conversations update dump](docs/update-dumps/v0.6.1-persistent-conversations.md)
 
 No license has been selected yet. Public visibility does not itself grant reuse rights.
