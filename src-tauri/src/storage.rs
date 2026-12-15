@@ -5,7 +5,7 @@ use tauri::{AppHandle, Manager};
 pub const SETTINGS_SCHEMA_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 pub struct AppSettings {
     pub schema_version: u32,
     pub resource_profile: String,
