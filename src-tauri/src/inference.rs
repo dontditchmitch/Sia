@@ -83,7 +83,10 @@ pub async fn load_model(
         .map_err(|error| format!("Model loading failed: {error}"))?;
         let chat = ChatEngine::new(
             engine,
-            Some("You are Sia, a helpful local AI assistant. Be clear, accurate, and concise.".to_owned()),
+            Some(
+                "You are Sia, a helpful local AI assistant. Be clear, accurate, and concise."
+                    .to_owned(),
+            ),
         );
         let loaded = LoadedModel {
             id: id.clone(),
