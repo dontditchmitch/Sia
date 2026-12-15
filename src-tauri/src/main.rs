@@ -2,6 +2,7 @@
 
 mod resource;
 mod system;
+mod storage;
 
 #[tauri::command]
 fn inspect_system() -> system::SystemSnapshot {
@@ -27,7 +28,10 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             inspect_system,
             inspect_resources,
-            estimate_workload
+            estimate_workload,
+            storage::get_app_settings,
+            storage::save_app_settings,
+            storage::inspect_storage
         ])
         .run(tauri::generate_context!())
         .expect("failed to run Sia desktop application");
