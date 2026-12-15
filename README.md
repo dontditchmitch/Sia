@@ -17,15 +17,19 @@ Hardware inventory is a point-in-time snapshot, not a workload-fit guarantee. GP
 Install stable Rust, Node.js/npm, and platform-specific Tauri prerequisites: https://tauri.app/start/prerequisites/
 
 ## Run
+The app icon set is generated from the checked-in SVG source before starting the desktop app:
 ```bash
 npm install
-npm run tauri dev
-```
+npm run dev
+``
 
 ## Build
 ```bash
-npm run tauri build
-```
+npm install
+npm run build
+``
+
+To regenerate icons independently, run `npm run icons`. Generated platform icon files are build artifacts; `src-tauri/icons/sia.svg` is the maintained source.
 
 ## Documentation
 - [Architecture and Feature Guide](docs/architecture-and-feature-guide.md)
