@@ -2,10 +2,10 @@
 
 **Status:** Living document | **Last updated:** 2026-12-15
 
-This guide describes implemented behavior separately from planned features. Update it whenever the implementation changes.
+This guide describes implemented behavior separately from planned features. Update it whenever implementation changes.
 
 ## Purpose and principles
-Sia is a lightweight, local-first desktop application for creating, training, managing, and chatting with small language models. It should adapt to the host computer, keep workflows beginner-friendly, and never imply that an unimplemented capability is available.
+Sia is a lightweight, local-first desktop application for creating, training, managing, and chatting with small language models. It should adapt to the host computer, keep workflows beginner-friendly, and never imply an unimplemented capability is available.
 
 ## Current architecture
 - **Tauri 2:** native desktop window and IPC bridge.
@@ -13,6 +13,7 @@ Sia is a lightweight, local-first desktop application for creating, training, ma
 - **Frontend:** static HTML, CSS, and JavaScript.
 - **System inventory:** `src-tauri/src/system.rs`.
 - **Entry point/command registration:** `src-tauri/src/main.rs`.
+- **Continuous checks:** `.github/workflows/ci.yml`.
 
 ## Current navigation
 Chat, Training, and Models are placeholders. Settings provides an on-demand system scan. The scan is not automatic or continuous.
@@ -31,15 +32,18 @@ Detected inventory:
 - Total, available, and used system memory.
 - Storage volumes, mount points, total and available bytes.
 
-These are point-in-time values. They are not a guarantee of memory available to a model or proof that a workload will fit.
+These are point-in-time values, not a guarantee of memory available to a model or proof that a workload will fit.
 
 ### GPU limitation
-GPU enumeration is not implemented. The UI says **Not inspected in this release**. This must not be interpreted as absence of a GPU. Detecting a GPU later will also not prove that a supported inference/training backend can use it.
+GPU enumeration is not implemented. The UI says **Not inspected in this release**. This is not evidence that the host lacks a GPU. Detecting a GPU later will also not prove a supported inference/training backend can use it.
 
 ### Dependencies
 - `sysinfo = "0.33.1"` for system inventory.
-- `serde` for serializing command results.
+- `serde` for command serialization.
 - Tauri 2 for the frontend/backend bridge.
+
+## CI workflow
+The GitHub Actions workflow runs Rust formatting, Rust tests, and Cargo checks on Ubuntu and Windows, plus a JavaScript syntax check. CI results must be inspected before claiming a successful build.
 
 ## Adaptive resource manager — planned
 Future resource management will estimate workload needs, apply conservative limits, and monitor pressure. Efficiency, Balanced, and Performance profiles are planned. Estimates must include model/runtime, optimizer, activations, application overhead, and safety margin—not merely installed RAM/VRAM.
@@ -48,7 +52,7 @@ Future resource management will estimate workload needs, apply conservative limi
 Chat will load a compatible model, tokenize context, generate output, allow stopping generation, and save conversations locally. Chat must not silently train or alter weights.
 
 ## Training and datasets — planned
-Sia is intended to support both training from scratch and fine-tuning compatible models. Dataset import must preserve originals, preview and validate records, and produce separate prepared data. Training should report progress/metrics and preserve recoverable checkpoints. Small datasets and low-end hardware impose real limits; training loss is not conversational quality.
+Sia is intended to support training from scratch and fine-tuning compatible models. Dataset import must preserve originals, preview and validate records, and produce separate prepared data. Training should report progress/metrics and preserve recoverable checkpoints. Small datasets and low-end hardware impose real limits; training loss is not conversational quality.
 
 ## Tokenizer and model runtime — planned
 Tokenizer/model compatibility must be validated. CPU is the baseline; GPU acceleration will be offered only when an installed runtime supports the detected device.
