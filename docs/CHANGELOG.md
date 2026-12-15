@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.6.1] - In development
+### Added
+- Version-1 local conversation documents in the application-data conversations folder, with model identity, timestamps, title, and ordered user/assistant turns.
+- Conversation creation, listing, loading, and atomic persistence after successful inference turns.
+- Chat history selector and New chat action; saved transcripts remain available after restart.
+- Explicit UI messaging that saved transcript display does not restore the model's prior token context.
+### Safety and boundaries
+- Conversation files are separate from datasets and training workflows; chat never changes model weights.
+- Conversation IDs are validated before filesystem access; message roles and sizes are checked when reading persisted data.
+- Only completed user/assistant turns are persisted. If generation or persistence fails, the UI reports the failure.
+### Verification
+- Implementation is under review; CI results will be recorded after the branch is pushed.
+
+
 ## [0.6.0] - 2026-12-15
 ### Added
 - CPU-only local GGUF inference through pinned `llama-rs 0.24.0` with default features disabled.
