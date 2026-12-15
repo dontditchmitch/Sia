@@ -125,6 +125,14 @@ pub fn create_conversation(app: AppHandle, model_id: String, model_name: String)
     if model_id.is_empty() || model_id.len() > 200 || model_name.trim().is_empty() || model_name.len() > 200 {
         return Err("A valid model identity is required to create a conversation.".to_owned());
     }
+    let app_data = app.path().app_data_dir()
+        .map_err(|e| format!("Could not resolve Sia application data: {e}"))?;
+    let models = crate::model::list(&app_data)?;
+    let record = models.iter().find(|item| item.id == model_id)
+        .ok_or("The selected model is not in Sia's local model library.")?;
+    if record.name != model_name {
+        return Err("The selected model name does not match the local registry.".to_owned());
+    }
     let timestamp = now_ms();
     let id = format!("{timestamp}-{}-{}", std::process::id(), NEXT_ID.fetch_add(1, Ordering::Relaxed));
     let conversation = Conversation {
