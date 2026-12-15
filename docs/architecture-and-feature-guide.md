@@ -107,7 +107,7 @@ The user selects a model ID already present in Sia's local registry. The backend
 The user message is validated (non-empty, at most 16 KiB) and passed to the loaded `ChatEngine` on a blocking worker. A mutex serializes access to the active chat engine. The engine maintains token context for the active app session; it is lost when Sia exits or the model is unloaded. In 0.6.1, transcripts are persisted separately as version-1 JSON documents under app-data `conversations/`, with model identity and ordered user/assistant turns. Selecting a saved transcript displays its history and unloads any active model to avoid mixing sessions. In 0.6.2, loading a saved conversation can optionally restore recent context. Sia selects up to 40 newest complete user/assistant pairs and measures the formatted first-turn prompt using the model's tokenizer. It includes the newest whole pairs that fit while reserving the configured generation length and 128 tokens for a next user message. The resulting transcript is embedded in a clearly marked reference section of the system prompt; it is not replayed as native alternating role messages. The UI reports restored/omitted turn counts and supports disabling restoration. The 128-token input reserve is not a hard message-size limit; a very long next message may still trigger the runtime's own trimming. The frontend displays complete responses; streaming token display and cancellation are not implemented.
 
 Tauri commands:
-- `load_model(model_id)`
+- `load_model(model_id, conversation_id, restore_context)` — validates model/conversation ownership and optionally restores bounded recent context.
 - `send_message(conversation_id, message)`
 - `unload_model()`
 - `get_model_status()`
