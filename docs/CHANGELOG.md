@@ -19,7 +19,8 @@
 - No training, dataset preparation, checkpoint workflow, remote model downloads, or packaged desktop inference smoke test is included.
 ### Verification
 - Branch: `feature/0.6.0-local-inference-chat`.
-- CI status: pending for this milestone; no pass/fail result is claimed.
+- Initial CI run **49629109456** completed with frontend syntax passing but both Windows and Ubuntu Rust jobs failing at `cargo fmt --check`; the same single formatting difference in `inference.rs` caused both failures, so Rust tests and Cargo check were skipped.
+- Corrected the formatting on this feature branch. A fresh CI run is required before the milestone can be considered validated.
 - No local Rust formatting, tests, or build result is claimed.
 - A true end-to-end inference test requires a compatible GGUF fixture/model and is not part of the existing automated workflow.
 
