@@ -182,6 +182,11 @@ const chatTranscript = document.querySelector("#chat-transcript");
 const chatForm = document.querySelector("#chat-form");
 const chatInput = document.querySelector("#chat-input");
 const sendChatButton = document.querySelector("#send-chat-message");
+const conversationSelect = document.querySelector("#conversation-select");
+const newConversationButton = document.querySelector("#new-conversation");
+const conversationNote = document.querySelector("#conversation-note");
+let currentConversationId = null;
+let currentConversationModelId = null;
 let importedModels = [];
 
 function addChatMessage(role, content) {
@@ -319,13 +324,16 @@ loadChatModelButton?.addEventListener("click", async () => {
   loadChatModelButton.disabled = true;
   chatModelStatus.textContent = "Loading model into memory. This may take a while…";
   try {
+    if (currentConversationModelId && currentConversationModelId !== modelId) throw new Error("The selected conversation belongs to a different model. Create a new chat or choose a matching conversation.");
+    if (!currentConversationId) {
+      const model = importedModels.find(item => item.id === modelId);
+      if (!model) throw new Error("The selected model is no longer in the local library.");
+      await createConversationForModel(model.id, model.name);
+    }
     const status = await invoke("load_model", { modelId });
     chatModelStatus.textContent = `Loaded ${status.modelName} · ${status.architecture} · ${status.backend} · ${status.contextLength} context`;
-    chatTranscript.replaceChildren();
-    const welcome = document.createElement("p");
-    welcome.className = "muted chat-session-note";
-    welcome.textContent = `Conversation started with ${status.modelName}. Messages are processed locally.`;
-    chatTranscript.append(welcome);
+    conversationNote.textContent = "Saved transcript is visible. Previous turns are not replayed into the model context after loading.";
+    chatModelStatus.textContent = `Loaded ${status.modelName} · ${status.architecture} · ${status.backend} · ${status.contextLength} context`;
     updateChatAvailability(true);
   } catch (error) {
     chatModelStatus.textContent = `Could not load model: ${String(error)}`;
@@ -349,10 +357,11 @@ chatForm?.addEventListener("submit", async (event) => {
   event.preventDefault();
   const message = chatInput.value.trim();
   if (!message || sendChatButton.disabled) return;
-  addChatMessage("user", message);
   chatInput.value = "";
   chatInput.disabled = true;
   sendChatButton.disabled = true;
+  conversationSelect.disabled = true;
+  newConversationButton.disabled = true;
   chatModelStatus.textContent = "Generating on the CPU…";
   const pending = document.createElement("p");
   pending.className = "muted chat-pending";
@@ -360,16 +369,22 @@ chatForm?.addEventListener("submit", async (event) => {
   chatTranscript.append(pending);
   chatTranscript.scrollTop = chatTranscript.scrollHeight;
   try {
-    const response = await invoke("send_message", { message });
+    if (!currentConversationId) throw new Error("Create or select a conversation before sending.");
+    const response = await invoke("send_message", { conversationId: currentConversationId, message });
     pending.remove();
+    addChatMessage("user", message);
     addChatMessage("assistant", response || "(The model returned an empty response.)");
+    await refreshConversations();
     chatModelStatus.textContent = "Ready · CPU inference";
   } catch (error) {
     pending.remove();
+    chatInput.value = message;
     chatModelStatus.textContent = `Generation failed: ${String(error)}`;
   } finally {
     chatInput.disabled = false;
     sendChatButton.disabled = false;
+    conversationSelect.disabled = false;
+    newConversationButton.disabled = false;
     chatInput.focus();
   }
 });
@@ -388,5 +403,98 @@ async function refreshChatStatus() {
   }
 }
 
-void refreshModels();
-void refreshChatStatus();
+async function renderConversation(conversation) {
+  currentConversationId = conversation.id;
+  currentConversationModelId = conversation.modelId;
+  conversationSelect.value = conversation.id;
+  chatTranscript.replaceChildren();
+  if (!conversation.messages.length) {
+    const empty = document.createElement("p");
+    empty.className = "muted chat-session-note";
+    empty.textContent = "New conversation. Your messages and replies will be saved on this computer.";
+    chatTranscript.append(empty);
+  } else {
+    for (const message of conversation.messages) addChatMessage(message.role, message.content);
+  }
+  const status = await invoke("get_model_status");
+  if (status.loaded) {
+    await invoke("unload_model");
+    updateChatAvailability(false);
+    chatModelStatus.textContent = "Model unloaded to prevent mixing conversation context. Load the selected conversation's model to continue.";
+  }
+  chatModelSelect.value = conversation.modelId;
+  conversationNote.textContent = "Saved transcript restored. Model context starts fresh when loaded; previous turns are not replayed.";
+}
+
+async function refreshConversations(selectId = currentConversationId) {
+  try {
+    const items = await invoke("list_conversations");
+    conversationSelect.replaceChildren();
+    const fresh = document.createElement("option");
+    fresh.value = "";
+    fresh.textContent = "Choose a saved conversation…";
+    conversationSelect.append(fresh);
+    for (const item of items) {
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = `${item.title} · ${item.modelName} · ${item.messageCount} messages`;
+      conversationSelect.append(option);
+    }
+    const preferred = selectId && items.some(item => item.id === selectId) ? selectId : items[0]?.id;
+    if (preferred) {
+      conversationSelect.value = preferred;
+      if (preferred !== currentConversationId) {
+        const conversation = await invoke("get_conversation", { conversationId: preferred });
+        await renderConversation(conversation);
+      }
+    }
+  } catch (error) {
+    conversationNote.textContent = `Could not load conversation history: ${String(error)}`;
+  }
+}
+
+async function createConversationForModel(modelId, modelName) {
+  if (!modelId || !modelName) throw new Error("Select an imported model first.");
+  const conversation = await invoke("create_conversation", { modelId, modelName });
+  await refreshConversations(conversation.id);
+  await renderConversation(conversation);
+  return conversation;
+}
+
+conversationSelect?.addEventListener("change", async () => {
+  if (!conversationSelect.value) return;
+  conversationSelect.disabled = true;
+  try {
+    const conversation = await invoke("get_conversation", { conversationId: conversationSelect.value });
+    await renderConversation(conversation);
+  } catch (error) {
+    conversationNote.textContent = `Could not open conversation: ${String(error)}`;
+  } finally {
+    conversationSelect.disabled = false;
+  }
+});
+
+newConversationButton?.addEventListener("click", async () => {
+  newConversationButton.disabled = true;
+  try {
+    const model = importedModels.find(item => item.id === chatModelSelect.value);
+    if (!model) throw new Error("Import and select a model before creating a conversation.");
+    const status = await invoke("get_model_status");
+    if (status.loaded) {
+      await invoke("unload_model");
+      updateChatAvailability(false);
+    }
+    await createConversationForModel(model.id, model.name);
+    chatModelStatus.textContent = "New conversation ready. Load its model to begin.";
+  } catch (error) {
+    conversationNote.textContent = `Could not create conversation: ${String(error)}`;
+  } finally {
+    newConversationButton.disabled = false;
+  }
+});
+
+void (async () => {
+  await refreshModels();
+  await refreshConversations();
+  await refreshChatStatus();
+})();

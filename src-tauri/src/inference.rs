@@ -110,7 +110,9 @@ pub async fn load_model(
 
 #[tauri::command]
 pub async fn send_message(
+    app: AppHandle,
     state: State<'_, InferenceState>,
+    conversation_id: String,
     message: String,
 ) -> Result<String, String> {
     let message = message.trim().to_owned();
@@ -128,10 +130,12 @@ pub async fn send_message(
         let loaded = guard
             .as_mut()
             .ok_or("Load a model before sending a message.")?;
-        loaded
+        let response = loaded
             .chat
             .chat(&message)
-            .map_err(|error| format!("Generation failed: {error}"))
+            .map_err(|error| format!("Generation failed: {error}"))?;
+        crate::conversations::append_turn(&app, &conversation_id, &loaded.id, &message, &response)?;
+        Ok(response)
     })
     .await
     .map_err(|error| format!("Inference worker failed: {error}"))?

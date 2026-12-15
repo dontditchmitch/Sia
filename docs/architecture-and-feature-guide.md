@@ -18,12 +18,13 @@ Sia is a lightweight, local-first desktop application for creating, training, ma
 - **Local settings/storage:** `src-tauri/src/storage.rs`.
 - **GGUF import/registry:** `src-tauri/src/model.rs`.
 - **Inference state and commands:** `src-tauri/src/inference.rs`.
+- **Conversation documents and storage:** `src-tauri/src/conversations.rs`.
 - **Entry point/command registration:** `src-tauri/src/main.rs`.
 - **Continuous checks:** `.github/workflows/ci.yml`.
 
 ## Current navigation and implemented scope
 
-- **Chat:** choose an imported model, load/unload it, submit messages, and display complete responses from local CPU inference. Conversation context remains in memory while the app is running.
+- **Chat:** choose an imported model, load/unload it, submit messages, and display complete responses from local CPU inference. Versioned transcripts persist locally; runtime token context remains session-only.
 - **Training:** planned workspace; no training jobs or dataset preparation.
 - **Models:** local GGUF v2/v3 import, bounded header/metadata validation, and registry listing.
 - **Settings:** resource profile selection, point-in-time resource status, workload preflight estimates, persisted preferences, and local storage directory overview.
@@ -89,7 +90,7 @@ Tauri commands:
 
 Registry writes are intended for the single-user desktop flow and are not serialized against concurrent imports. Registry recovery is not exposed as a user workflow.
 
-## Local inference and chat (0.6.0)
+## Local inference and chat (0.6.0–0.6.1)
 
 ### Runtime selection
 
@@ -103,13 +104,14 @@ The user selects a model ID already present in Sia's local registry. The backend
 
 ### Chat generation and state
 
-The user message is validated (non-empty, at most 16 KiB) and passed to the loaded `ChatEngine` on a blocking worker. A mutex serializes access to the active chat engine. The engine maintains token context for the active app session; it is lost when Sia exits or the model is unloaded. The frontend displays complete responses; streaming token display and cancellation are not implemented.
+The user message is validated (non-empty, at most 16 KiB) and passed to the loaded `ChatEngine` on a blocking worker. A mutex serializes access to the active chat engine. The engine maintains token context for the active app session; it is lost when Sia exits or the model is unloaded. In 0.6.1, transcripts are persisted separately as version-1 JSON documents under app-data `conversations/`, with model identity and ordered user/assistant turns. Selecting a saved transcript displays its history and unloads any active model to avoid mixing sessions. Loading a model starts a fresh runtime context; saved turns are not replayed into the model. The frontend displays complete responses; streaming token display and cancellation are not implemented.
 
 Tauri commands:
 - `load_model(model_id)`
-- `send_message(message)`
+- `send_message(conversation_id, message)`
 - `unload_model()`
 - `get_model_status()`
+- `create_conversation(model_id, model_name)`, `list_conversations()`, and `get_conversation(conversation_id)`
 
 ### Compatibility and low-memory limitations
 
@@ -119,7 +121,7 @@ GGUF import support and runtime architecture support are separate. The importer 
 
 - GPU inference and hardware/backend detection.
 - Streaming tokens in the UI, stop/cancel controls, configurable context/token limits.
-- Persistent conversations, history list, and conversation export/import.
+- Conversation deletion, rename, export/import, and replaying saved turns into a runtime context.
 - Multiple simultaneously loaded models or concurrent chat sessions.
 - Runtime model compatibility preflight against every tensor/architecture.
 - Model downloads, deletion, provenance verification, or runtime binary updater.
@@ -144,7 +146,7 @@ Use versioned GitHub Releases, verified metadata/packages, signing, backup, user
 
 ## Build and CI workflow
 
-The supported project scripts are `npm run dev` and `npm run build`; both generate platform icons before invoking Tauri. CI runs on Windows and Ubuntu, installs Node.js 22 and stable Rust with rustfmt, generates icons, runs `cargo fmt --check`, `cargo test`, and `cargo check`, and separately runs `node --check src/main.js`. CI does not currently package the desktop app or perform interactive inference smoke tests. For 0.6.0, initial run **49629109456** passed frontend syntax but both platform Rust jobs stopped at formatting; the formatting issue was corrected on the feature branch and must be revalidated by a fresh run. Linux CI installs the Tauri/WebKitGTK development packages listed in `.github/workflows/ci.yml`.
+The supported project scripts are `npm run dev` and `npm run build`; both generate platform icons before invoking Tauri. CI runs on Windows and Ubuntu, installs Node.js 22 and stable Rust with rustfmt, generates icons, runs `cargo fmt --check`, `cargo test`, and `cargo check`, and separately runs `node --check src/main.js`. CI does not currently package the desktop app or perform interactive inference smoke tests. For 0.6.0, initial run **49629109456** passed frontend syntax but both platform Rust jobs stopped at formatting; the formatting issue was corrected and final run **49630637631** passed. For 0.6.1 PR #4, initial run **49636972765** also exposed formatting differences; these were corrected, and final run **49639853830** passed frontend syntax plus Windows and Ubuntu formatting, Rust tests, and Cargo check. Linux CI installs the Tauri/WebKitGTK development packages listed in `.github/workflows/ci.yml`.
 
 ## Documentation lifecycle
 

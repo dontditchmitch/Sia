@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod conversations;
 mod inference;
 mod model;
 mod resource;
@@ -40,7 +41,10 @@ fn main() {
             inference::load_model,
             inference::send_message,
             inference::unload_model,
-            inference::get_model_status
+            inference::get_model_status,
+            conversations::create_conversation,
+            conversations::list_conversations,
+            conversations::get_conversation
         ])
         .run(tauri::generate_context!())
         .expect("failed to run Sia desktop application");

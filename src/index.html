@@ -18,7 +18,7 @@
       </nav>
       <div class="sidebar-bottom">
         <button class="nav-item" data-view="settings">Settings</button>
-        <span class="version">Sia 0.6.0 · Local inference</span>
+        <span class="version">Sia 0.6.1 · Local conversations</span>
       </div>
     </aside>
     <main class="main-panel">
@@ -37,12 +37,13 @@
             </div>
             <div id="chat-model-status" class="chat-model-status" role="status">Import a GGUF model in Models, then load it here.</div>
           </div>
+          <div class="conversation-controls"><label class="field-label" for="conversation-select">Conversation history</label><select id="conversation-select" class="field-control"><option value="">New conversation</option></select><button id="new-conversation" class="secondary-button" type="button">New chat</button><span id="conversation-note" class="muted small-note" role="status">Conversations are saved locally.</span></div>
           <div id="chat-transcript" class="chat-transcript" role="log" aria-live="polite" aria-relevant="additions">
             <div class="chat-empty"><div class="welcome-icon">S</div><h2>Start a conversation</h2><p class="muted">Load a compatible local GGUF model to begin. Prompts and generation run on this computer using the CPU backend.</p></div>
           </div>
           <form id="chat-form" class="chat-composer">
             <textarea id="chat-input" rows="2" maxlength="16384" placeholder="Message Sia…" aria-label="Message" disabled></textarea>
-            <div class="composer-footer"><span class="muted small-note">Local inference · Chat history is currently held in memory</span><button id="send-chat-message" class="primary-button" type="submit" disabled>Send</button></div>
+            <div class="composer-footer"><span class="muted small-note">Local inference · Conversations are saved locally; prior model context is not restored after reload</span><button id="send-chat-message" class="primary-button" type="submit" disabled>Send</button></div>
           </form>
         </div>
       </section>
