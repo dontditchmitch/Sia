@@ -65,7 +65,7 @@ Resource status is refreshed on user request and when the profile changes. There
 
 ## Local storage and settings (0.4.0)
 
-Tauri resolves the platform-specific application-data directory through its path API. `storage.rs` initializes separate `settings`, `models`, `datasets`, `conversations`, `checkpoints`, `logs`, and `backups` directories. The settings document is JSON with schema version 1 and a validated resource-profile value. The selected profile loads on startup and is saved when changed.
+Tauri resolves the platform-specific application-data directory through its path API. `storage.rs` initializes separate `settings`, `models`, `datasets`, `training`, `conversations`, `checkpoints`, `logs`, and `backups` directories. Saved preflight plans are stored separately under `training/plans`; checkpoint artifacts, when implemented, will use `checkpoints`. The settings document is JSON with schema version 1 and a validated resource-profile value. The selected profile loads on startup and is saved when changed.
 
 Settings writes use a temporary file, flush it, preserve the previous settings as `settings.json.bak`, and then replace the active file. Invalid settings trigger a backup-recovery attempt; if that fails, safe defaults are returned with a warning and the original file is left untouched. No file deletion, cleanup, cloud sync, or general schema migration framework is implemented.
 
