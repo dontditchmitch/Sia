@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.8.0] - In development
+### Added
+- Training workspace for selecting an integrity-verified prepared dataset and a locally managed GGUF base model.
+- Validated training configuration: epochs, batch size, power-of-two sequence length, learning rate, and checkpoint interval.
+- Training preflight plans persisted under app-data `training/plans`, with model/dataset identity, configuration, memory estimate, resource budget, completed preflight checks, and warnings.
+- Dataset source/prepared artifact checksum and size revalidation before plan creation.
+- Model registry and managed-path verification before plan creation.
+- Checkpoint directory write/flush probe that is removed immediately; no checkpoint artifact is created.
+- Training plan history and preflight checklist UI.
+### Safety and boundaries
+- This is configuration and preflight only. No training process, optimizer, gradient calculation, model-weight update, simulated progress, or checkpoint creation is implemented.
+- Plans exceeding the current advisory memory budget are saved as blocked, not marked ready.
+- Memory estimates are heuristic and depend on model file size, batch size, and sequence length; they are not a runtime guarantee.
+- Future checkpoint policy is documented as staged writes, flush/sync, atomic publication, and preservation of the previous valid checkpoint. Actual checkpoint serialization, recovery, and retention are not implemented.
+### Verification
+- CI verification for 0.8.0 is pending. No local Rust build, packaged desktop build, or interactive runtime test is claimed.
+
+## [0.7.0] - 2026-12-15
+### Added
+- Local JSON conversation import, read-only preview and validation, normalized JSONL preparation, and dataset library listing.
+- Original JSON preservation, per-dataset manifests, source/prepared checksums, and integrity verification.
+### Safety and boundaries
+- Preparation is separate from preview and never starts training or changes model weights.
+- FNV-1a checksums detect accidental changes but are not cryptographic signatures.
+### Verification
+- GitHub Actions run **49654084133** passed frontend syntax and Windows/Ubuntu Rust formatting, unit tests, and Cargo check.
+
+
 ## [0.6.2] - 2026-12-15
 ### Added
 - Optional restoration of recent saved conversation turns when loading a model, enabled by default and user-controllable in Chat.
