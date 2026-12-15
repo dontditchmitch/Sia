@@ -130,7 +130,9 @@ pub async fn send_message(
         let loaded = guard
             .as_mut()
             .ok_or("Load a model before sending a message.")?;
-        let response = loaded.chat.chat(&message)
+        let response = loaded
+            .chat
+            .chat(&message)
             .map_err(|error| format!("Generation failed: {error}"))?;
         crate::conversations::append_turn(&app, &conversation_id, &loaded.id, &message, &response)?;
         Ok(response)
