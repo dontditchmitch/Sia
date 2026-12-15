@@ -388,7 +388,7 @@ mod tests {
             fs::create_dir_all(root.join(folder)).unwrap();
         }
         let source = br#"{"messages":[]}"#;
-        let prepared = b"{\\"schemaVersion\\":1}\\n";
+        let prepared = br#"{"schemaVersion":1}"#;
         fs::write(root.join("datasets/imports/dataset-1.json"), source).unwrap();
         fs::write(root.join("datasets/prepared/dataset-1.jsonl"), prepared).unwrap();
         let manifest = serde_json::json!({
