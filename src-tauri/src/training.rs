@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::{
     fs,
     io::Write,
@@ -156,7 +155,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
-    let result = (|| {
+    let result: Result<(), String> = (|| {
         let mut file = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
