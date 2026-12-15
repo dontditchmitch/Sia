@@ -186,6 +186,7 @@ const conversationSelect = document.querySelector("#conversation-select");
 const newConversationButton = document.querySelector("#new-conversation");
 const conversationNote = document.querySelector("#conversation-note");
 let currentConversationId = null;
+let currentConversationModelId = null;
 let importedModels = [];
 
 function addChatMessage(role, content) {
@@ -323,6 +324,7 @@ loadChatModelButton?.addEventListener("click", async () => {
   loadChatModelButton.disabled = true;
   chatModelStatus.textContent = "Loading model into memory. This may take a while…";
   try {
+    if (currentConversationModelId && currentConversationModelId !== modelId) throw new Error("The selected conversation belongs to a different model. Create a new chat or choose a matching conversation.");
     const status = await invoke("load_model", { modelId });
     chatModelStatus.textContent = `Loaded ${status.modelName} · ${status.architecture} · ${status.backend} · ${status.contextLength} context`;
     if (!currentConversationId) await createConversationForModel(status.modelId, status.modelName);
@@ -351,7 +353,6 @@ chatForm?.addEventListener("submit", async (event) => {
   event.preventDefault();
   const message = chatInput.value.trim();
   if (!message || sendChatButton.disabled) return;
-  addChatMessage("user", message);
   chatInput.value = "";
   chatInput.disabled = true;
   sendChatButton.disabled = true;
@@ -395,6 +396,7 @@ async function refreshChatStatus() {
 
 async function renderConversation(conversation) {
   currentConversationId = conversation.id;
+  currentConversationModelId = conversation.modelId;
   conversationSelect.value = conversation.id;
   chatTranscript.replaceChildren();
   if (!conversation.messages.length) {
@@ -429,7 +431,14 @@ async function refreshConversations(selectId = currentConversationId) {
       option.textContent = `${item.title} · ${item.modelName} · ${item.messageCount} messages`;
       conversationSelect.append(option);
     }
-    if (selectId && items.some(item => item.id === selectId)) conversationSelect.value = selectId;
+    const preferred = selectId && items.some(item => item.id === selectId) ? selectId : items[0]?.id;
+    if (preferred) {
+      conversationSelect.value = preferred;
+      if (preferred !== currentConversationId) {
+        const conversation = await invoke("get_conversation", { conversationId: preferred });
+        await renderConversation(conversation);
+      }
+    }
   } catch (error) {
     conversationNote.textContent = `Could not load conversation history: ${String(error)}`;
   }
@@ -475,6 +484,8 @@ newConversationButton?.addEventListener("click", async () => {
   }
 });
 
-void refreshModels();
-void refreshChatStatus();
-void refreshConversations();
+void (async () => {
+  await refreshModels();
+  await refreshConversations();
+  await refreshChatStatus();
+})();
