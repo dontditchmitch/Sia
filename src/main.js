@@ -540,6 +540,7 @@ function renderDatasetList(items) {
     for (const [label, value] of [
       ["Training messages", item.messageCount.toLocaleString()],
       ["Skipped messages", item.skippedMessages.toLocaleString()],
+      ["Integrity", item.integrityValid ? "Verified" : "Warning"],
       ["Prepared size", formatBytes(item.preparedBytes)],
       ["Created", new Date(Number(item.createdAt)).toLocaleString()],
     ]) {
@@ -552,7 +553,7 @@ function renderDatasetList(items) {
       row.append(key, detail);
       details.append(row);
     }
-    const paths = document.createElement("p");
+    if (item.integrityMessage) {\n      const warning = document.createElement("p");\n      warning.className = "fit-warning small-note";\n      warning.textContent = item.integrityMessage;\n      details.append(warning);\n    }\n    const paths = document.createElement("p");
     paths.className = "muted small-note model-path";
     paths.textContent = "Prepared: " + item.preparedFile + "\nManifest: " + item.manifestFile;
     card.append(heading, details, paths);
