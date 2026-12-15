@@ -859,5 +859,6 @@ createTrainingPlanButton?.addEventListener("click", async () => {
 });
 
 document.querySelector("#refresh-training-plans")?.addEventListener("click", refreshTrainingPlans);
+document.querySelector("#refresh-training-inputs")?.addEventListener("click", refreshTrainingSources);
 void refreshTrainingSources();
 void refreshTrainingPlans();
