@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.6.2] - In development
+### Added
+- Optional restoration of recent saved conversation turns when loading a model, enabled by default and user-controllable in Chat.
+- Tokenizer-measured context budgeting using the model's actual formatted first-turn prompt, with configured generation reserve, 128-token next-message reserve, and a maximum of 40 recent turns.
+- Model status reports restored turns, omitted turns, and measured prompt tokens.
+### Behavior and boundaries
+- The saved transcript is represented as a clearly marked reference transcript in the system prompt; this is not native alternating-role replay into the runtime chat template.
+- Only complete user/assistant pairs are eligible; oldest turns are omitted first when the token budget is exceeded.
+- Context restoration does not train or modify model weights. Disabling it starts with the base Sia system prompt and fresh runtime context.
+- The 128-token input reserve is a planning allowance, not a hard cap on user message tokens; very long new messages may still trigger the runtime's own context trimming.
+### Verification
+- Implementation and CI validation pending. No local Rust formatting, test, build, or real-model smoke-test result is claimed.
+
 ## [0.6.1] - In development
 ### Added
 - Version-1 local conversation documents in the application-data conversations folder, with model identity, timestamps, title, and ordered user/assistant turns.
