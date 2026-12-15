@@ -2,19 +2,19 @@
 
 Sia is a lightweight, local-first desktop application for creating, training, managing, and chatting with small language models.
 
-## Current status — 0.6.2 development
+## Current status — 0.7.0 development
 
 Implemented foundations: Tauri 2/Rust desktop shell; on-demand OS/CPU/memory/storage inventory; Efficiency, Balanced, and Performance resource-planning profiles; advisory memory and CPU estimates; persistent local settings; OS-specific app-data folders; local GGUF v2/v3 import and metadata registry.
 
 Implemented in 0.6.0: CPU-only GGUF inference integration through the pure-Rust `llama-rs` runtime; local model loading from Sia's managed model library; an in-memory chat session with model chat-template/tokenizer handling; message generation on a blocking worker so inference does not run on the UI thread; load/unload/status commands; and a chat interface.
 
-Implemented in 0.6.1: persistent local conversation transcripts, history selection, startup transcript restoration, and backup recovery. In 0.6.2 development: optional restoration of recent conversation turns into the model's system context, bounded by actual tokenizer counts, a generation reserve, and a 40-turn cap.
+Implemented in 0.6.1: persistent local conversation transcripts, history selection, startup transcript restoration, and backup recovery. In 0.6.2: optional restoration of recent conversation turns into the model's system context, bounded by actual tokenizer counts, a generation reserve, and a 40-turn cap. In 0.7.0: local JSON conversation import, validation preview, normalized JSONL preparation, and per-dataset manifests with source/prepared checksums.
 
 PR #4, which introduced persistent conversations, is merged into `main` (merge commit `f6f76c06dbb3b73c377dce76039b9ba4ce389ad6`). Saved transcript display and optional context restoration are separate: when enabled, the latest whole turns are included in a clearly marked reference transcript in the system prompt; the feature does not replay messages as native alternating chat-template turns.
 
-Not yet complete: streaming token display, cancellation/stop-generation controls, multiple simultaneous loaded models, GPU acceleration, dataset preparation/training, checkpoint workflows, model downloads, signed updater, and full packaged desktop runtime verification. 0.6.0 is merged into `main` (PR #3, merge commit `1b8993fb02f2f9af912c360a2eb1c4f7e18663ff`).
+Not yet complete: streaming token display, cancellation/stop-generation controls, multiple simultaneous loaded models, GPU acceleration, training execution, checkpoint workflows, model downloads, signed updater, and full packaged desktop runtime verification. 0.6.0 is merged into `main` (PR #3, merge commit `1b8993fb02f2f9af912c360a2eb1c4f7e18663ff`).
 
-## Model library (0.5.0)
+## Dataset preparation (0.7.0)\n\nOpen **Datasets**, enter the full path to a JSON conversation export, and select **Preview & validate** before preparing it. Sia accepts a conversation object with a messages array, an object containing a conversations array, or an array of conversation objects. Messages may use role plus string content/text, text-part arrays, or an object containing text. User and assistant messages are retained in order; system, developer, tool, empty, and other non-training messages are skipped with warnings. Each prepared conversation needs both user and assistant messages. Duplicate IDs, malformed structures, unsupported content, and messages over 64 KiB are rejected. Source files are limited to 64 MiB.\n\nThe source JSON is copied unchanged into app-data datasets/imports; prepared records are written separately as JSONL under datasets/prepared, with manifests under datasets/manifests. Manifests include schema, counts, normalization rules, source/prepared sizes and FNV-1a 64-bit checksums. These checksums are not cryptographic signatures. Preparation does not train a model, alter weights, or create checkpoints.\n\n## Model library (0.5.0)
 
 Open **Models** and enter the full path to a local `.gguf` file. Sia accepts GGUF version 2 and 3 files, validates the magic header, supported version, bounded header/metadata fields, and required model architecture metadata, then copies the model into the operating-system application-data directory. The original source file is left unchanged.
 
