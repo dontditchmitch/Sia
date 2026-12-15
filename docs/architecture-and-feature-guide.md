@@ -2,51 +2,57 @@
 
 **Status:** Living document | **Last updated:** 2026-12-15
 
-This guide describes implemented behavior separately from planned features. Update it whenever implementation changes.
+This guide distinguishes implemented behavior from planned features. Update it whenever implementation changes.
 
 ## Purpose and principles
 Sia is a lightweight, local-first desktop application for creating, training, managing, and chatting with small language models. It should adapt to the host computer, keep workflows beginner-friendly, and never imply an unimplemented capability is available.
 
 ## Current architecture
 - **Tauri 2:** native desktop window and IPC bridge.
-- **Rust:** host inspection and future resource/model/training/storage services.
+- **Rust:** host inspection and resource estimate services.
 - **Frontend:** static HTML, CSS, and JavaScript.
 - **System inventory:** `src-tauri/src/system.rs`.
+- **Resource planning:** `src-tauri/src/resource.rs`.
 - **Entry point/command registration:** `src-tauri/src/main.rs`.
 - **Continuous checks:** `.github/workflows/ci.yml`.
 
 ## Current navigation
-Chat, Training, and Models are placeholders. Settings provides an on-demand system scan. The scan is not automatic or continuous.
+Chat, Training, and Models remain placeholders. Settings provides resource profile selection, point-in-time resource status, and workload preflight estimates.
 
-## System detection — implemented foundation (0.2.0)
-1. User opens Settings and selects **Scan this computer**.
-2. Frontend invokes Tauri command `inspect_system`.
-3. Rust uses `sysinfo` to refresh host information.
-4. Snapshot is serialized through `serde` and returned to the frontend.
-5. UI renders the result as text.
+## System detection (0.2.0)
+The user requests a scan; frontend invokes `inspect_system`; Rust uses `sysinfo` and serializes the snapshot. Inventory includes OS/kernel, CPU identifiers and core counts, runtime CPU features, memory, and disk volumes. GPU enumeration is not implemented; unknown GPU state must not be presented as hardware absence.
 
-Detected inventory:
-- OS name/version and kernel version when available.
-- CPU brand/vendor, architecture, logical processors, physical core count when available.
-- Runtime CPU feature flags: SSE2, AVX, AVX2, AVX-512F on x86/x86_64; NEON on aarch64. Unsupported values remain unknown.
-- Total, available, and used system memory.
-- Storage volumes, mount points, total and available bytes.
+## Adaptive resource planning (0.3.0)
+### Profiles
+The frontend offers:
+- **Efficiency:** 60% installed-memory planning target; 50% CPU planning target.
+- **Balanced:** 70% memory; 75% CPU.
+- **Performance:** 80% memory; 100% CPU.
 
-These are point-in-time values, not a guarantee of memory available to a model or proof that a workload will fit.
+The profile's memory budget is the lower of its installed-memory fraction and 75% of currently available memory. Suggested CPU threads are derived from the logical processor count and profile fraction, with at least one thread. These are planning targets only; they are not enforced by the operating system. The app does not terminate other processes.
 
-### GPU limitation
-GPU enumeration is not implemented. The UI says **Not inspected in this release**. This is not evidence that the host lacks a GPU. Detecting a GPU later will also not prove a supported inference/training backend can use it.
+### Recommendation
+A simple hardware heuristic recommends Efficiency below 8 GiB RAM or at two or fewer logical processors; Performance at 24 GiB or more and at least eight logical processors; otherwise Balanced. This is a starting recommendation, not a benchmark or proof of workload suitability.
 
-### Dependencies
-- `sysinfo = "0.33.1"` for system inventory.
-- `serde` for command serialization.
-- Tauri 2 for the frontend/backend bridge.
+### Workload preflight estimator
+The user enters model file size in GB and chooses inference or training. Current coarse assumptions:
+- Inference: 1.35 × model file size + 0.5 GiB.
+- Training/fine-tuning: 4.5 × model file size + 1 GiB.
 
-## CI workflow
-The GitHub Actions workflow runs Rust formatting, Rust tests, and Cargo checks on Ubuntu and Windows, plus a JavaScript syntax check. CI results must be inspected before claiming a successful build.
+The estimate is compared with the current profile's conservative memory budget. These multipliers are intentionally disclosed approximations. They cannot account for model architecture, parameter format/quantization, tokenizer/runtime overhead, context length/KV cache, batch size, sequence length, optimizer choice, activations, fragmentation, or other applications with precision. A result marked within budget is not a guarantee. An over-budget result is a warning, not a hard block. No model workload is started by the estimator.
 
-## Adaptive resource manager — planned
-Future resource management will estimate workload needs, apply conservative limits, and monitor pressure. Efficiency, Balanced, and Performance profiles are planned. Estimates must include model/runtime, optimizer, activations, application overhead, and safety margin—not merely installed RAM/VRAM.
+### Resource refresh behavior
+Resource status is refreshed on user request and when the profile changes. There is no background polling, dynamic adjustment, OS-level throttling, automatic pause, or persistent profile setting yet.
+
+## Dependencies and commands
+- `sysinfo = "0.33.1"` for host inventory and memory readings.
+- `serde` for serializable Tauri command payloads.
+- Tauri 2 for desktop and IPC.
+
+Commands:
+- `inspect_system`: point-in-time host inventory.
+- `inspect_resources(profile)`: current memory budget and CPU planning guidance.
+- `estimate_workload(profile, workload, model_size_gb)`: advisory memory estimate.
 
 ## Chat and inference — planned
 Chat will load a compatible model, tokenize context, generate output, allow stopping generation, and save conversations locally. Chat must not silently train or alter weights.
