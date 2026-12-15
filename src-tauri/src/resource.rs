@@ -19,15 +19,27 @@ impl ResourceProfile {
     }
 
     fn memory_fraction(self) -> f64 {
-        match self {\n            Self::Efficiency => 0.60,\n            Self::Balanced => 0.70,\n            Self::Performance => 0.80,\n        }
+        match self {
+            Self::Efficiency => 0.60,
+            Self::Balanced => 0.70,
+            Self::Performance => 0.80,
+        }
     }
 
     fn cpu_fraction(self) -> f64 {
-        match self {\n            Self::Efficiency => 0.50,\n            Self::Balanced => 0.75,\n            Self::Performance => 1.0,\n        }
+        match self {
+            Self::Efficiency => 0.50,
+            Self::Balanced => 0.75,
+            Self::Performance => 1.0,
+        }
     }
 
     fn label(self) -> &'static str {
-        match self {\n            Self::Efficiency => "Efficiency",\n            Self::Balanced => "Balanced",\n            Self::Performance => "Performance",\n        }
+        match self {
+            Self::Efficiency => "Efficiency",
+            Self::Balanced => "Balanced",
+            Self::Performance => "Performance",
+        }
     }
 }
 
@@ -99,7 +111,11 @@ pub fn inspect(profile_name: &str) -> ResourceStatus {
     }
 }
 
-pub fn estimate(\n    profile_name: &str,\n    workload: &str,\n    model_size_gb: f64,\n) -> Result<WorkloadEstimate, String> {
+pub fn estimate(
+    profile_name: &str,
+    workload: &str,
+    model_size_gb: f64,
+) -> Result<WorkloadEstimate, String> {
     if !model_size_gb.is_finite() || model_size_gb <= 0.0 || model_size_gb > 4096.0 {
         return Err("Enter a model size greater than 0 and no more than 4096 GB.".to_owned());
     }
@@ -139,13 +155,22 @@ mod tests {
 
     #[test]
     fn profiles_have_increasing_resource_targets() {
-        assert!(\n            ResourceProfile::Efficiency.memory_fraction()\n                < ResourceProfile::Balanced.memory_fraction()\n        );
-        assert!(\n            ResourceProfile::Balanced.cpu_fraction() < ResourceProfile::Performance.cpu_fraction()\n        );
+        assert!(
+            ResourceProfile::Efficiency.memory_fraction()
+                < ResourceProfile::Balanced.memory_fraction()
+        );
+        assert!(
+            ResourceProfile::Balanced.cpu_fraction() < ResourceProfile::Performance.cpu_fraction()
+        );
     }
 
     #[test]
     fn memory_budget_never_exceeds_total_or_available_reserve() {
-        let result = budget(\n            16 * 1024_u64.pow(3),\n            4 * 1024_u64.pow(3),\n            ResourceProfile::Performance,\n        );
+        let result = budget(
+            16 * 1024_u64.pow(3),
+            4 * 1024_u64.pow(3),
+            ResourceProfile::Performance,
+        );
         assert!(result <= 16 * 1024_u64.pow(3));
         assert!(result <= 3 * 1024_u64.pow(3));
     }
