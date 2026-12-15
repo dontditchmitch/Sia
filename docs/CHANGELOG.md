@@ -10,6 +10,8 @@
 - Conversation files are separate from datasets and training workflows; chat never changes model weights.
 - Conversation IDs are validated before filesystem access; message roles and sizes are checked when reading persisted data.
 - Only completed user/assistant turns are persisted. If generation or persistence fails, the UI reports the failure.
+- Replaced conversation files retain one previous `.json.bak` copy; reads fall back to that copy if the primary document is missing.
+- No conversation deletion, rename, export/import, or cross-device sync is included.
 ### Verification
 - Implementation is under review; CI results will be recorded after the branch is pushed.
 
