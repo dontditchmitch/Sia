@@ -1,1 +1,18 @@
-{"name":"sia","private":true,"version":"0.2.0","type":"module","scripts":{"tauri":"tauri"},"dependencies":{"@tauri-apps/api":"^2"},"devDependencies":{"@tauri-apps/cli":"^2"}}
+{
+  "name": "sia",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "scripts": {
+    "tauri": "tauri",
+    "icons": "tauri icon src-tauri/icons/sia.svg --output src-tauri/icons",
+    "dev": "npm run icons && tauri dev",
+    "build": "npm run icons && tauri build"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}
