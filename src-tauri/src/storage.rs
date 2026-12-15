@@ -81,8 +81,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let parent = path
         .parent()
         .ok_or("Settings path has no parent directory.")?;
-    fs::create_dir_all(parent)
-        .map_err(|e| format!("Could not create settings directory: {e}"))?;
+    fs::create_dir_all(parent).map_err(|e| format!("Could not create settings directory: {e}"))?;
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -105,8 +104,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
             fs::remove_file(path)
                 .map_err(|e| format!("Could not replace previous settings: {e}"))?;
         }
-        fs::rename(&temp, path)
-            .map_err(|e| format!("Could not finalize settings file: {e}"))?;
+        fs::rename(&temp, path).map_err(|e| format!("Could not finalize settings file: {e}"))?;
         Ok(())
     })();
     if temp.exists() {
@@ -138,7 +136,9 @@ pub fn load_settings(root: &Path) -> Result<(AppSettings, Option<String>), Strin
                     })
                     .and_then(|bytes| {
                         serde_json::from_slice::<AppSettings>(&bytes).map_err(|e| {
-                            format!("Settings are invalid ({primary_error}); backup is invalid: {e}")
+                            format!(
+                                "Settings are invalid ({primary_error}); backup is invalid: {e}"
+                            )
                         })
                     })
                     .and_then(AppSettings::validate);
@@ -245,22 +245,18 @@ mod tests {
     #[test]
     fn settings_default_and_validation_are_stable() {
         assert_eq!(AppSettings::default().resource_profile, "balanced");
-        assert!(
-            AppSettings {
-                resource_profile: "turbo".into(),
-                ..AppSettings::default()
-            }
-            .validate()
-            .is_err()
-        );
-        assert!(
-            AppSettings {
-                schema_version: 99,
-                ..AppSettings::default()
-            }
-            .validate()
-            .is_err()
-        );
+        assert!(AppSettings {
+            resource_profile: "turbo".into(),
+            ..AppSettings::default()
+        }
+        .validate()
+        .is_err());
+        assert!(AppSettings {
+            schema_version: 99,
+            ..AppSettings::default()
+        }
+        .validate()
+        .is_err());
     }
 
     #[test]
