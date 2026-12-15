@@ -291,6 +291,7 @@ mod tests {
         let status = snapshot(&root).unwrap();
         assert!(status.directories_ready);
         assert!(Path::new(&status.models).is_dir());
+        assert!(Path::new(&status.training).is_dir());
         assert!(Path::new(&status.conversations).is_dir());
         fs::remove_dir_all(root).unwrap();
     }
