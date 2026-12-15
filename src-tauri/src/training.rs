@@ -260,7 +260,7 @@ fn checkpoint_probe(root: &Path) -> Result<PathBuf, String> {
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
-    let result = (|| {
+    let result: Result<(), String> = (|| {
         let mut file = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
