@@ -1,4 +1,4 @@
-# Changelog
+# Changelog\n\n## [0.9.0] - In development\n### Added\n- Separate Hugging Face training-model directory inspection for Llama and Qwen2 causal language models, requiring tokenizer metadata and safetensors weights.\n- Conservative CPU fine-tuning memory gate that compares the estimate with both the selected profile budget and currently available memory.\n- Training-model inspection is read-only and keeps Hugging Face training inputs separate from the GGUF inference library.\n### Limitations\n- This step does not execute LoRA training, tokenize prepared JSONL, create adapters, stream training progress, or produce checkpoints. The pre-existing training-plan flow remains preflight-only.\n- The memory estimate is heuristic and cannot guarantee that a run will fit.\n\n
 
 ## [0.8.0] - In development
 ### Added
