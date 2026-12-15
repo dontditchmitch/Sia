@@ -51,23 +51,31 @@ struct GgufMetadata {
 
 fn read_u32<R: Read>(reader: &mut R) -> Result<u32, String> {
     let mut bytes = [0; 4];
-    reader.read_exact(&mut bytes).map_err(|e| format!("Truncated GGUF header or metadata: {e}"))?;
+    reader
+        .read_exact(&mut bytes)
+        .map_err(|e| format!("Truncated GGUF header or metadata: {e}"))?;
     Ok(u32::from_le_bytes(bytes))
 }
 
 fn read_u64<R: Read>(reader: &mut R) -> Result<u64, String> {
     let mut bytes = [0; 8];
-    reader.read_exact(&mut bytes).map_err(|e| format!("Truncated GGUF header or metadata: {e}"))?;
+    reader
+        .read_exact(&mut bytes)
+        .map_err(|e| format!("Truncated GGUF header or metadata: {e}"))?;
     Ok(u64::from_le_bytes(bytes))
 }
 
 fn read_string<R: Read>(reader: &mut R) -> Result<String, String> {
     let len = read_u64(reader)?;
     if len > MAX_STRING_BYTES {
-        return Err(format!("GGUF string length {len} exceeds the safety limit."));
+        return Err(format!(
+            "GGUF string length {len} exceeds the safety limit."
+        ));
     }
     let mut bytes = vec![0; len as usize];
-    reader.read_exact(&mut bytes).map_err(|e| format!("Truncated GGUF string: {e}"))?;
+    reader
+        .read_exact(&mut bytes)
+        .map_err(|e| format!("Truncated GGUF string: {e}"))?;
     String::from_utf8(bytes).map_err(|_| "GGUF metadata contains a non-UTF-8 string.".to_owned())
 }
 
@@ -78,17 +86,30 @@ fn skip_value<R: Read>(reader: &mut R, value_type: u32) -> Result<Option<u64>, S
         2 | 3 => 2,
         4 | 5 | 6 => 4,
         10 | 11 | 12 => 8,
-        8 => { let _ = read_string(reader)?; return Ok(None); }
+        8 => {
+            let _ = read_string(reader)?;
+            return Ok(None);
+        }
         9 => {
             let element_type = read_u32(reader)?;
             let count = read_u64(reader)?;
-            if count > MAX_METADATA_ITEMS { return Err("GGUF metadata array is too large.".to_owned()); }
-            for _ in 0..count { let _ = skip_value(reader, element_type)?; }
+            if count > MAX_METADATA_ITEMS {
+                return Err("GGUF metadata array is too large.".to_owned());
+            }
+            for _ in 0..count {
+                let _ = skip_value(reader, element_type)?;
+            }
             return Ok(None);
         }
-        _ => return Err(format!("Unsupported GGUF metadata value type {value_type}.")),
+        _ => {
+            return Err(format!(
+                "Unsupported GGUF metadata value type {value_type}."
+            ))
+        }
     };
-    reader.read_exact(&mut bytes[..width]).map_err(|e| format!("Truncated GGUF metadata value: {e}"))?;
+    reader
+        .read_exact(&mut bytes[..width])
+        .map_err(|e| format!("Truncated GGUF metadata value: {e}"))?;
     let value = match value_type {
         4 => Some(u32::from_le_bytes(bytes[..4].try_into().unwrap()) as u64),
         10 => Some(u64::from_le_bytes(bytes)),
@@ -101,16 +122,24 @@ fn parse_gguf(path: &Path) -> Result<GgufMetadata, String> {
     let file = File::open(path).map_err(|e| format!("Could not open model file: {e}"))?;
     let mut reader = BufReader::new(file);
     let mut magic = [0; 4];
-    reader.read_exact(&mut magic).map_err(|e| format!("File is too small to be a GGUF model: {e}"))?;
-    if &magic != b"GGUF" { return Err("Unsupported model format: expected a GGUF file.".to_owned()); }
+    reader
+        .read_exact(&mut magic)
+        .map_err(|e| format!("File is too small to be a GGUF model: {e}"))?;
+    if &magic != b"GGUF" {
+        return Err("Unsupported model format: expected a GGUF file.".to_owned());
+    }
     let version = read_u32(&mut reader)?;
     if !(2..=3).contains(&version) {
-        return Err(format!("GGUF version {version} is not supported; Sia supports GGUF v2 and v3."));
+        return Err(format!(
+            "GGUF version {version} is not supported; Sia supports GGUF v2 and v3."
+        ));
     }
     let tensor_count = read_u64(&mut reader)?;
     let metadata_count = read_u64(&mut reader)?;
     if tensor_count == 0 || tensor_count > 10_000_000 {
-        return Err("GGUF tensor count is invalid or outside the supported safety limits.".to_owned());
+        return Err(
+            "GGUF tensor count is invalid or outside the supported safety limits.".to_owned(),
+        );
     }
     if metadata_count > MAX_METADATA_ITEMS {
         return Err("GGUF metadata count exceeds the supported safety limit.".to_owned());
@@ -120,48 +149,87 @@ fn parse_gguf(path: &Path) -> Result<GgufMetadata, String> {
         let key = read_string(&mut reader)?;
         let value_type = read_u32(&mut reader)?;
         if key == "general.name" || key == "general.architecture" {
-            if value_type != 8 { return Err(format!("GGUF field {key} has an unexpected value type.")); }
+            if value_type != 8 {
+                return Err(format!("GGUF field {key} has an unexpected value type."));
+            }
             let value = read_string(&mut reader)?;
-            if key == "general.name" { metadata.name = Some(value); }
-            else { metadata.architecture = Some(value); }
+            if key == "general.name" {
+                metadata.name = Some(value);
+            } else {
+                metadata.architecture = Some(value);
+            }
         } else {
             let value = skip_value(&mut reader, value_type)?;
-            if key == "general.file_type" { metadata.file_type = value.map(|v| v as u32); }
-            if key == "general.parameter_count" { metadata.parameter_count = value; }
+            if key == "general.file_type" {
+                metadata.file_type = value.map(|v| v as u32);
+            }
+            if key == "general.parameter_count" {
+                metadata.parameter_count = value;
+            }
         }
     }
     let architecture = metadata.architecture.as_deref().unwrap_or_default();
     if architecture.is_empty() {
         return Err("GGUF metadata does not declare general.architecture.".to_owned());
     }
-    if metadata.name.as_deref().unwrap_or_default().trim().is_empty() {
-        metadata.name = Some(path.file_stem().and_then(|v| v.to_str()).unwrap_or("Imported GGUF model").to_owned());
+    if metadata
+        .name
+        .as_deref()
+        .unwrap_or_default()
+        .trim()
+        .is_empty()
+    {
+        metadata.name = Some(
+            path.file_stem()
+                .and_then(|v| v.to_str())
+                .unwrap_or("Imported GGUF model")
+                .to_owned(),
+        );
     }
     Ok(metadata)
 }
 
 fn app_root(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path().app_data_dir().map_err(|e| format!("Could not resolve Sia application-data directory: {e}"))
+    app.path()
+        .app_data_dir()
+        .map_err(|e| format!("Could not resolve Sia application-data directory: {e}"))
 }
 
-fn registry_path(root: &Path) -> PathBuf { root.join("models").join(REGISTRY_FILE) }
+fn registry_path(root: &Path) -> PathBuf {
+    root.join("models").join(REGISTRY_FILE)
+}
 
 fn load_registry(root: &Path) -> Result<ModelRegistry, String> {
     let path = registry_path(root);
-    if !path.exists() { return Ok(ModelRegistry { schema_version: 1, models: Vec::new() }); }
+    if !path.exists() {
+        return Ok(ModelRegistry {
+            schema_version: 1,
+            models: Vec::new(),
+        });
+    }
     let bytes = fs::read(path).map_err(|e| format!("Could not read model registry: {e}"))?;
-    let registry: ModelRegistry = serde_json::from_slice(&bytes).map_err(|e| format!("Model registry is invalid: {e}"))?;
-    if registry.schema_version != 1 { return Err(format!("Unsupported model registry schema {}.", registry.schema_version)); }
+    let registry: ModelRegistry =
+        serde_json::from_slice(&bytes).map_err(|e| format!("Model registry is invalid: {e}"))?;
+    if registry.schema_version != 1 {
+        return Err(format!(
+            "Unsupported model registry schema {}.",
+            registry.schema_version
+        ));
+    }
     Ok(registry)
 }
 
 fn save_registry(root: &Path, registry: &ModelRegistry) -> Result<(), String> {
     let path = registry_path(root);
-    let bytes = serde_json::to_vec_pretty(registry).map_err(|e| format!("Could not serialize model registry: {e}"))?;
+    let bytes = serde_json::to_vec_pretty(registry)
+        .map_err(|e| format!("Could not serialize model registry: {e}"))?;
     let temp = path.with_extension("json.tmp");
-    let mut file = File::create(&temp).map_err(|e| format!("Could not create model registry: {e}"))?;
-    file.write_all(&bytes).map_err(|e| format!("Could not write model registry: {e}"))?;
-    file.sync_all().map_err(|e| format!("Could not flush model registry: {e}"))?;
+    let mut file =
+        File::create(&temp).map_err(|e| format!("Could not create model registry: {e}"))?;
+    file.write_all(&bytes)
+        .map_err(|e| format!("Could not write model registry: {e}"))?;
+    file.sync_all()
+        .map_err(|e| format!("Could not flush model registry: {e}"))?;
     let backup = path.with_extension("json.bak");
     if path.exists() {
         fs::copy(&path, &backup).map_err(|e| format!("Could not back up model registry: {e}"))?;
@@ -178,34 +246,72 @@ fn save_registry(root: &Path, registry: &ModelRegistry) -> Result<(), String> {
 }
 
 pub fn list(root: &Path) -> Result<Vec<ModelRecord>, String> {
-    fs::create_dir_all(root.join("models")).map_err(|e| format!("Could not initialize models directory: {e}"))?;
+    fs::create_dir_all(root.join("models"))
+        .map_err(|e| format!("Could not initialize models directory: {e}"))?;
     Ok(load_registry(root)?.models)
 }
 
-pub fn import(root: &Path, source: &str, display_name: Option<String>) -> Result<ModelRecord, String> {
+pub fn import(
+    root: &Path,
+    source: &str,
+    display_name: Option<String>,
+) -> Result<ModelRecord, String> {
     let source_path = Path::new(source.trim());
-    if source.trim().is_empty() { return Err("Enter the full path to a local GGUF model file.".to_owned()); }
-    let canonical = source_path.canonicalize().map_err(|e| format!("Model path could not be opened: {e}"))?;
-    if !canonical.is_file() { return Err("The selected model path is not a file.".to_owned()); }
-    if canonical.extension().and_then(|v| v.to_str()).map(|v| !v.eq_ignore_ascii_case("gguf")).unwrap_or(true) {
+    if source.trim().is_empty() {
+        return Err("Enter the full path to a local GGUF model file.".to_owned());
+    }
+    let canonical = source_path
+        .canonicalize()
+        .map_err(|e| format!("Model path could not be opened: {e}"))?;
+    if !canonical.is_file() {
+        return Err("The selected model path is not a file.".to_owned());
+    }
+    if canonical
+        .extension()
+        .and_then(|v| v.to_str())
+        .map(|v| !v.eq_ignore_ascii_case("gguf"))
+        .unwrap_or(true)
+    {
         return Err("Only .gguf model files are supported in this milestone.".to_owned());
     }
-    let file_size = fs::metadata(&canonical).map_err(|e| format!("Could not inspect model file: {e}"))?.len();
-    if file_size < 24 { return Err("The model file is too small to contain a valid GGUF header.".to_owned()); }
+    let file_size = fs::metadata(&canonical)
+        .map_err(|e| format!("Could not inspect model file: {e}"))?
+        .len();
+    if file_size < 24 {
+        return Err("The model file is too small to contain a valid GGUF header.".to_owned());
+    }
     let parsed = parse_gguf(&canonical)?;
     let root = root.to_path_buf();
     let models_dir = root.join("models");
-    fs::create_dir_all(&models_dir).map_err(|e| format!("Could not initialize models directory: {e}"))?;
-    let source_name = canonical.file_name().and_then(|v| v.to_str()).ok_or("Model filename is not valid UTF-8.")?;
-    let safe_name: String = source_name.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '_' }).collect();
-    let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    fs::create_dir_all(&models_dir)
+        .map_err(|e| format!("Could not initialize models directory: {e}"))?;
+    let source_name = canonical
+        .file_name()
+        .and_then(|v| v.to_str())
+        .ok_or("Model filename is not valid UTF-8.")?;
+    let safe_name: String = source_name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
     let nonce = timestamp.as_nanos();
     let destination = models_dir.join(format!("{nonce}-{}-{safe_name}", std::process::id()));
-    fs::copy(&canonical, &destination).map_err(|e| format!("Could not copy model into Sia storage: {e}"))?;
+    fs::copy(&canonical, &destination)
+        .map_err(|e| format!("Could not copy model into Sia storage: {e}"))?;
     let id = format!("model-{nonce}-{}", std::process::id());
     let record = ModelRecord {
         id,
-        name: display_name.filter(|v| !v.trim().is_empty()).unwrap_or(parsed.name.unwrap_or_else(|| safe_name.clone())),
+        name: display_name
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or(parsed.name.unwrap_or_else(|| safe_name.clone())),
         architecture: parsed.architecture.unwrap_or_else(|| "unknown".to_owned()),
         file_type: parsed.file_type,
         parameter_count: parsed.parameter_count,
@@ -230,7 +336,11 @@ pub fn list_models(app: AppHandle) -> Result<Vec<ModelRecord>, String> {
 }
 
 #[tauri::command]
-pub fn import_model(app: AppHandle, source_path: String, display_name: Option<String>) -> Result<ModelRecord, String> {
+pub fn import_model(
+    app: AppHandle,
+    source_path: String,
+    display_name: Option<String>,
+) -> Result<ModelRecord, String> {
     let root = app_root(&app)?;
     import(&root, &source_path, display_name)
 }
@@ -242,7 +352,11 @@ mod tests {
     static NEXT: AtomicU64 = AtomicU64::new(0);
 
     fn temp_root() -> PathBuf {
-        std::env::temp_dir().join(format!("sia-model-test-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)))
+        std::env::temp_dir().join(format!(
+            "sia-model-test-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ))
     }
 
     fn write_string(file: &mut File, value: &str) {
