@@ -18,12 +18,13 @@ Sia is a lightweight, local-first desktop application for creating, training, ma
 - **Local settings/storage:** `src-tauri/src/storage.rs`.
 - **GGUF import/registry:** `src-tauri/src/model.rs`.
 - **Inference state and commands:** `src-tauri/src/inference.rs`.
+- **Conversation documents and storage:** `src-tauri/src/conversations.rs`.
 - **Entry point/command registration:** `src-tauri/src/main.rs`.
 - **Continuous checks:** `.github/workflows/ci.yml`.
 
 ## Current navigation and implemented scope
 
-- **Chat:** choose an imported model, load/unload it, submit messages, and display complete responses from local CPU inference. Conversation context remains in memory while the app is running.
+- **Chat:** choose an imported model, load/unload it, submit messages, and display complete responses from local CPU inference. Versioned transcripts persist locally; runtime token context remains session-only.
 - **Training:** planned workspace; no training jobs or dataset preparation.
 - **Models:** local GGUF v2/v3 import, bounded header/metadata validation, and registry listing.
 - **Settings:** resource profile selection, point-in-time resource status, workload preflight estimates, persisted preferences, and local storage directory overview.
@@ -120,7 +121,7 @@ GGUF import support and runtime architecture support are separate. The importer 
 
 - GPU inference and hardware/backend detection.
 - Streaming tokens in the UI, stop/cancel controls, configurable context/token limits.
-- Conversation export/import and replaying saved turns into a runtime context.
+- Conversation deletion, rename, export/import, and replaying saved turns into a runtime context.
 - Multiple simultaneously loaded models or concurrent chat sessions.
 - Runtime model compatibility preflight against every tensor/architecture.
 - Model downloads, deletion, provenance verification, or runtime binary updater.
