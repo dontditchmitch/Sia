@@ -96,7 +96,7 @@ Resource estimates are advisory approximations. They do not guarantee that a mod
 
 ## Validation status
 
-The 0.8.0 training-preflight CI run is pending. No local Rust build, packaged desktop build, interactive preflight, or actual training run is claimed.
+GitHub Actions run **49658547355** passed frontend syntax and Windows/Ubuntu Rust formatting, unit tests, and Cargo check for 0.8.0. No local Rust build, packaged desktop build, interactive preflight, or actual training run is claimed.
 
 
 The 0.5.0 PR was merged into `main` with merge commit `5ea23ad0ad0162421e17a0e38420dae094ee43e0`. GitHub Actions run **49626947141** passed on Windows and Ubuntu, including icon generation, Rust formatting, Rust tests, Cargo check, and frontend syntax. This does not cover packaged installer creation or interactive desktop inference.
