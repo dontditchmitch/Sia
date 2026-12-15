@@ -67,6 +67,12 @@ pub async fn load_model(
     let id = record.id;
     let path = canonical_model;
     tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = state
+            .lock()
+            .map_err(|_| "The model state lock is unavailable.".to_owned())?;
+        if guard.is_some() {
+            return Err("Unload the current model before loading another.".to_owned());
+        }
         let engine = Engine::load(EngineConfig {
             model_path: path.to_string_lossy().into_owned(),
             max_tokens: 128,
@@ -85,9 +91,6 @@ pub async fn load_model(
             architecture: architecture.clone(),
             chat,
         };
-        let mut guard = state
-            .lock()
-            .map_err(|_| "The model state lock is unavailable.".to_owned())?;
         *guard = Some(loaded);
         Ok(ModelStatus {
             loaded: true,
