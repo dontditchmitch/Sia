@@ -50,7 +50,7 @@ fn main() {
             datasets::preview_dataset,
             datasets::prepare_dataset,
             datasets::list_datasets,
-            training::create_training_plan,
+            training::inspect_training_model,\n            training::create_training_plan,
             training::list_training_plans
         ])
         .run(tauri::generate_context!())
