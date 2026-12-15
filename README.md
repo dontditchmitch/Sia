@@ -2,7 +2,7 @@
 
 Sia is a lightweight, local-first desktop application for creating, training, managing, and chatting with small language models.
 
-## Current status — 0.8.0 development
+## Current status — 0.9.0 development
 
 Implemented foundations: Tauri 2/Rust desktop shell; on-demand OS/CPU/memory/storage inventory; Efficiency, Balanced, and Performance resource-planning profiles; advisory memory and CPU estimates; persistent local settings; OS-specific app-data folders; local GGUF v2/v3 import and metadata registry.
 
