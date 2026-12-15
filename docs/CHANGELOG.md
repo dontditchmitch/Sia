@@ -1,6 +1,20 @@
 # Changelog
 
-## [0.6.1] - In development
+## [0.6.2] - In development
+### Added
+- Optional restoration of recent saved conversation turns when loading a model, enabled by default and user-controllable in Chat.
+- Tokenizer-measured context budgeting using the model's actual formatted first-turn prompt, with configured generation reserve, 128-token next-message reserve, and a maximum of 40 recent turns.
+- Model status reports restored turns, omitted turns, and measured prompt tokens.
+### Behavior and boundaries
+- The saved transcript is represented as a clearly marked reference transcript in the system prompt; this is not native alternating-role replay into the runtime chat template.
+- Only complete user/assistant pairs are eligible; oldest turns are omitted first when the token budget is exceeded.
+- Context restoration does not train or modify model weights. Disabling it starts with the base Sia system prompt and fresh runtime context.
+- The 128-token input reserve is a planning allowance, not a hard cap on user message tokens; very long new messages may still trigger the runtime's own context trimming.
+### Verification
+- PR #5 head `9a2ff294fc6b1469fa7471f49af53d02ef4b9370` passed GitHub Actions run **49645674130**: frontend syntax, Windows and Ubuntu Rust formatting, unit tests, and Cargo check.
+- PR #5 remains open pending review/merge. No local Rust formatting, test, build, packaged desktop, or real-model smoke-test result is claimed.
+
+## [0.6.1] - 2026-12-15
 ### Added
 - Version-1 local conversation documents in the application-data conversations folder, with model identity, timestamps, title, and ordered user/assistant turns.
 - Conversation creation, listing, loading, and atomic persistence after successful inference turns.
@@ -15,6 +29,7 @@
 ### Verification
 - Initial CI run **49636972765** passed frontend syntax but failed both Windows and Ubuntu Rust jobs at `cargo fmt --check` because the two new Rust files were not rustfmt-formatted; Rust tests and Cargo check were skipped.
 - Applied rustfmt to both files. Final PR CI run **49639853830** passed frontend syntax, Windows and Ubuntu formatting, Rust unit tests, and Cargo check.
+- PR #4 was squash-merged into main with merge commit `f6f76c06dbb3b73c377dce76039b9ba4ce389ad6`.
 
 
 ## [0.6.0] - 2026-12-15

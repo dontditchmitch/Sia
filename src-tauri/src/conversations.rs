@@ -258,6 +258,11 @@ pub fn get_conversation(app: AppHandle, conversation_id: String) -> Result<Conve
     read_conversation(&path)
 }
 
+pub fn load_for_inference(app: &AppHandle, id: &str) -> Result<Conversation, String> {
+    let path = file_path(&root(app)?, id)?;
+    read_conversation(&path)
+}
+
 pub fn append_turn(
     app: &AppHandle,
     id: &str,

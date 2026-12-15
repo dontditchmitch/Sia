@@ -185,6 +185,7 @@ const sendChatButton = document.querySelector("#send-chat-message");
 const conversationSelect = document.querySelector("#conversation-select");
 const newConversationButton = document.querySelector("#new-conversation");
 const conversationNote = document.querySelector("#conversation-note");
+const restoreContextToggle = document.querySelector("#restore-context");
 let currentConversationId = null;
 let currentConversationModelId = null;
 let importedModels = [];
@@ -330,10 +331,17 @@ loadChatModelButton?.addEventListener("click", async () => {
       if (!model) throw new Error("The selected model is no longer in the local library.");
       await createConversationForModel(model.id, model.name);
     }
-    const status = await invoke("load_model", { modelId });
-    chatModelStatus.textContent = `Loaded ${status.modelName} · ${status.architecture} · ${status.backend} · ${status.contextLength} context`;
-    conversationNote.textContent = "Saved transcript is visible. Previous turns are not replayed into the model context after loading.";
-    chatModelStatus.textContent = `Loaded ${status.modelName} · ${status.architecture} · ${status.backend} · ${status.contextLength} context`;
+    const status = await invoke("load_model", {
+      modelId,
+      conversationId: currentConversationId,
+      restoreContext: restoreContextToggle.checked,
+    });
+    const restored = status.restoredTurns ?? 0;
+    const omitted = status.omittedTurns ?? 0;
+    conversationNote.textContent = restoreContextToggle.checked
+      ? `Restored ${restored} recent turns${omitted ? ` · ${omitted} older turns omitted by the context budget` : ""}.`
+      : "Context restoration is off. The model starts with a fresh context.";
+    chatModelStatus.textContent = `Loaded ${status.modelName} · ${status.architecture} · ${status.backend} · ${status.contextLength} context · ${restored} turns restored`;
     updateChatAvailability(true);
   } catch (error) {
     chatModelStatus.textContent = `Could not load model: ${String(error)}`;
