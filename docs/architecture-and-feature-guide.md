@@ -122,6 +122,8 @@ GGUF import support and runtime architecture support are separate. The importer 
 
 ### Not yet implemented
 
+- Training/fine-tuning execution, optimizer and gradient calculation, model-weight updates, live training progress, and cancellation.
+- Checkpoint serialization, recovery/resume, retention enforcement, and restore UI.
 - GPU inference and hardware/backend detection.
 - Streaming tokens in the UI, stop/cancel controls, configurable context/token limits.
 - Conversation deletion, rename, export/import, and native alternating-role replay of saved turns into the runtime context.
@@ -139,9 +141,26 @@ Preview reads and validates without writing. Preparation is a separate explicit 
 
 Dataset preparation does not start training or change model weights. The 0.8.0 Training workspace consumes only manifest-verified prepared datasets.
 
-## Models, checkpoints, and data content — planned
+## Training configuration and preflight (0.8.0)
 
-The 0.4.0 storage folders and 0.5.0 GGUF registry are foundations. Checkpoint management, dataset/conversation/log persistence, model removal/backup UX, and import provenance checks remain future work. User data should not live in the installation directory.
+The Training workspace creates a saved preflight plan; it does not launch a training process. The user selects a dataset and imported model and supplies epochs (1–10), batch size (1–8), sequence length (power of two, 128–2048), learning rate (0.000001–0.01), and checkpoint interval (1–100,000 steps).
+
+Before a plan is saved, `training.rs`:
+1. Validates the configuration and resource profile.
+2. Reads the selected dataset manifest and verifies the unchanged source and prepared JSONL artifact against their recorded sizes and FNV-1a checksums.
+3. Reads the local model registry, confirms the model ID exists, canonicalizes the model path, requires it to remain inside Sia's managed models directory, and checks the file size against the registry.
+4. Refreshes the current profile's available-memory budget and estimates training memory from model file size, batch size, and sequence length. This is a heuristic, not a guarantee. A plan over budget is saved with a blocked status.
+5. Creates the checkpoints directory if needed, writes and flushes a short temporary probe, then removes it to confirm directory writability without creating a checkpoint.
+
+Plans are JSON schema version 1 under app-data `training/plans`. Writes use a unique temporary file, flush/sync, and rename. Each plan records selected inputs, configuration, estimated memory/budget, preflight checklist, warnings, and checkpoint policy intent. The UI displays preflight completion separately from training progress. Progress remains 0% and `executionStarted=false` because no training code is invoked.
+
+**Checkpoint safety boundary:** the plan records a future policy of writing to a unique temporary artifact, flushing/syncing it, atomically publishing a manifest, retaining the previous valid checkpoint, and avoiding destructive cleanup. Actual checkpoint serialization, validation, recovery, resume, retention enforcement, and deletion are not implemented. The preflight probe is not a checkpoint.
+
+Chat inference remains independent. Creating a plan does not load the model into the inference engine, start an optimizer, calculate gradients, or modify model weights.
+
+## Models, checkpoints, and data content
+
+The 0.4.0 storage folders and 0.5.0 GGUF registry are foundations. Training plans now live under `training/plans`; actual checkpoint files will live separately under `checkpoints`. Checkpoint creation/recovery and model removal/backup UX remain future work. User data should not live in the installation directory.
 
 ## First launch, diagnostics, and recovery — planned
 
