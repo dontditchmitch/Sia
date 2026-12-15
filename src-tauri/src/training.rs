@@ -122,6 +122,10 @@ struct DatasetCounts {
     prepared_messages: u64,
 }
 
+fn valid_profile(profile: &str) -> bool {
+    matches!(profile, "efficiency" | "balanced" | "performance")
+}
+
 fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 100 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
@@ -287,7 +291,7 @@ pub fn create_training_plan(
     config: TrainingConfig,
 ) -> Result<TrainingPlan, String> {
     config.validate()?;
-    if !matches!(profile.as_str(), "efficiency" | "balanced" | "performance") {
+    if !valid_profile(&profile) {
         return Err("Resource profile must be efficiency, balanced, or performance.".into());
     }
     let root = app_root(&app)?;
@@ -465,6 +469,14 @@ mod tests {
     #[test]
     fn checksum_matches_fnv1a_reference() {
         assert_eq!(checksum(b"abc"), "e71fa2190541574b");
+    }
+
+    #[test]
+    fn resource_profiles_are_explicitly_validated() {
+        assert!(valid_profile("efficiency"));
+        assert!(valid_profile("balanced"));
+        assert!(valid_profile("performance"));
+        assert!(!valid_profile("unknown"));
     }
 
     #[test]
