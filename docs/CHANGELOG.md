@@ -15,7 +15,7 @@
 - Memory estimates are heuristic and depend on model file size, batch size, and sequence length; they are not a runtime guarantee.
 - Future checkpoint policy is documented as staged writes, flush/sync, atomic publication, and preservation of the previous valid checkpoint. Actual checkpoint serialization, recovery, and retention are not implemented.
 ### Verification
-- CI verification for 0.8.0 is pending. No local Rust build, packaged desktop build, or interactive runtime test is claimed.
+- GitHub Actions run **49658547355** passed frontend syntax and Windows/Ubuntu Rust formatting, unit tests, and Cargo check. No local Rust build, packaged desktop build, or interactive runtime test is claimed.
 
 ## [0.7.0] - 2026-12-15
 ### Added
