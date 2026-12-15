@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.6.2] - In development
+## [0.6.2] - 2026-12-15
 ### Added
 - Optional restoration of recent saved conversation turns when loading a model, enabled by default and user-controllable in Chat.
 - Tokenizer-measured context budgeting using the model's actual formatted first-turn prompt, with configured generation reserve, 128-token next-message reserve, and a maximum of 40 recent turns.
@@ -12,7 +12,7 @@
 - The 128-token input reserve is a planning allowance, not a hard cap on user message tokens; very long new messages may still trigger the runtime's own context trimming.
 ### Verification
 - PR #5 head `9a2ff294fc6b1469fa7471f49af53d02ef4b9370` passed GitHub Actions run **49645674130**: frontend syntax, Windows and Ubuntu Rust formatting, unit tests, and Cargo check.
-- PR #5 remains open pending review/merge. No local Rust formatting, test, build, packaged desktop, or real-model smoke-test result is claimed.
+- PR #5 was squash-merged into main (merge commit 59435ad0f69e732f6be690475e3944a45aa5c08a). No local Rust formatting, test, build, packaged desktop, or real-model smoke-test result is claimed.
 
 ## [0.6.1] - 2026-12-15
 ### Added
