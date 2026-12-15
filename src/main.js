@@ -325,9 +325,13 @@ loadChatModelButton?.addEventListener("click", async () => {
   chatModelStatus.textContent = "Loading model into memory. This may take a while…";
   try {
     if (currentConversationModelId && currentConversationModelId !== modelId) throw new Error("The selected conversation belongs to a different model. Create a new chat or choose a matching conversation.");
+    if (!currentConversationId) {
+      const model = importedModels.find(item => item.id === modelId);
+      if (!model) throw new Error("The selected model is no longer in the local library.");
+      await createConversationForModel(model.id, model.name);
+    }
     const status = await invoke("load_model", { modelId });
     chatModelStatus.textContent = `Loaded ${status.modelName} · ${status.architecture} · ${status.backend} · ${status.contextLength} context`;
-    if (!currentConversationId) await createConversationForModel(status.modelId, status.modelName);
     conversationNote.textContent = "Saved transcript is visible. Previous turns are not replayed into the model context after loading.";
     chatModelStatus.textContent = `Loaded ${status.modelName} · ${status.architecture} · ${status.backend} · ${status.contextLength} context`;
     updateChatAvailability(true);
