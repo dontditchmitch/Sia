@@ -1,0 +1,211 @@
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
+};
+use tauri::{AppHandle, Manager};
+
+pub const CONVERSATION_SCHEMA_VERSION: u32 = 1;
+static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatMessage {
+    pub role: String,
+    pub content: String,
+    pub created_at: u128,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Conversation {
+    pub schema_version: u32,
+    pub id: String,
+    pub model_id: String,
+    pub model_name: String,
+    pub title: String,
+    pub created_at: u128,
+    pub updated_at: u128,
+    pub messages: Vec<ChatMessage>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationSummary {
+    pub id: String,
+    pub model_id: String,
+    pub model_name: String,
+    pub title: String,
+    pub created_at: u128,
+    pub updated_at: u128,
+    pub message_count: usize,
+}
+
+fn now_ms() -> u128 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis()
+}
+
+fn root(app: &AppHandle) -> Result<PathBuf, String> {
+    let base = app.path().app_data_dir()
+        .map_err(|e| format!("Could not resolve Sia application data: {e}"))?;
+    let path = base.join("conversations");
+    fs::create_dir_all(&path).map_err(|e| format!("Could not initialize conversations folder: {e}"))?;
+    Ok(path)
+}
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 100 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+fn file_path(root: &Path, id: &str) -> Result<PathBuf, String> {
+    if !valid_id(id) { return Err("Invalid conversation identifier.".to_owned()); }
+    Ok(root.join(format!("{id}.json")))
+}
+
+fn validate(conversation: &Conversation) -> Result<(), String> {
+    if conversation.schema_version != CONVERSATION_SCHEMA_VERSION || !valid_id(&conversation.id)
+        || conversation.model_id.is_empty() || conversation.model_id.len() > 200
+        || conversation.model_name.trim().is_empty() || conversation.model_name.len() > 200
+        || conversation.title.len() > 200 || conversation.messages.len() > 100_000
+        || conversation.messages.iter().any(|m| !matches!(m.role.as_str(), "user" | "assistant") || m.content.len() > 65_536) {
+        return Err("Conversation contains unsupported schema or message data.".to_owned());
+    }
+    Ok(())
+}
+
+fn write_atomic(path: &Path, conversation: &Conversation) -> Result<(), String> {
+    validate(conversation)?;
+    let bytes = serde_json::to_vec_pretty(conversation).map_err(|e| format!("Could not serialize conversation: {e}"))?;
+    let parent = path.parent().ok_or("Conversation path has no parent directory.")?;
+    fs::create_dir_all(parent).map_err(|e| format!("Could not initialize conversation folder: {e}"))?;
+    let temp = parent.join(format!(".conversation-{}-{}.tmp", std::process::id(), NEXT_ID.fetch_add(1, Ordering::Relaxed)));
+    let result = (|| {
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temp)
+            .map_err(|e| format!("Could not create temporary conversation file: {e}"))?;
+        file.write_all(&bytes).map_err(|e| format!("Could not write conversation: {e}"))?;
+        file.sync_all().map_err(|e| format!("Could not flush conversation: {e}"))?;
+        fs::rename(&temp, path).map_err(|e| format!("Could not finalize conversation: {e}"))?;
+        Ok(())
+    })();
+    if temp.exists() { let _ = fs::remove_file(temp); }
+    result
+}
+
+fn read_conversation(path: &Path) -> Result<Conversation, String> {
+    let bytes = fs::read(path).map_err(|e| format!("Could not read conversation: {e}"))?;
+    let value: Conversation = serde_json::from_slice(&bytes)
+        .map_err(|e| format!("Conversation file is invalid: {e}"))?;
+    validate(&value)?;
+    Ok(value)
+}
+
+#[tauri::command]
+pub fn create_conversation(app: AppHandle, model_id: String, model_name: String) -> Result<Conversation, String> {
+    if model_id.is_empty() || model_id.len() > 200 || model_name.trim().is_empty() || model_name.len() > 200 {
+        return Err("A valid model identity is required to create a conversation.".to_owned());
+    }
+    let timestamp = now_ms();
+    let id = format!("{timestamp}-{}-{}", std::process::id(), NEXT_ID.fetch_add(1, Ordering::Relaxed));
+    let conversation = Conversation {
+        schema_version: CONVERSATION_SCHEMA_VERSION, id: id.clone(), model_id, model_name,
+        title: "New conversation".to_owned(), created_at: timestamp, updated_at: timestamp, messages: Vec::new(),
+    };
+    let path = file_path(&root(&app)?, &id)?;
+    write_atomic(&path, &conversation)?;
+    Ok(conversation)
+}
+
+#[tauri::command]
+pub fn list_conversations(app: AppHandle) -> Result<Vec<ConversationSummary>, String> {
+    let directory = root(&app)?;
+    let entries = fs::read_dir(&directory).map_err(|e| format!("Could not list conversations: {e}"))?;
+    let mut summaries = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("Could not read conversation directory: {e}"))?;
+        let path = entry.path();
+        if path.extension().and_then(|v| v.to_str()) != Some("json") { continue; }
+        let conversation = read_conversation(&path)?;
+        summaries.push(ConversationSummary {
+            id: conversation.id, model_id: conversation.model_id, model_name: conversation.model_name,
+            title: conversation.title, created_at: conversation.created_at,
+            updated_at: conversation.updated_at, message_count: conversation.messages.len(),
+        });
+    }
+    summaries.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    Ok(summaries)
+}
+
+#[tauri::command]
+pub fn get_conversation(app: AppHandle, conversation_id: String) -> Result<Conversation, String> {
+    let path = file_path(&root(&app)?, &conversation_id)?;
+    read_conversation(&path)
+}
+
+pub fn append_turn(app: &AppHandle, id: &str, model_id: &str, user: &str, assistant: &str) -> Result<(), String> {
+    if user.len() > 16_384 || assistant.len() > 65_536 {
+        return Err("Conversation message exceeds the storage limit.".to_owned());
+    }
+    let path = file_path(&root(app)?, id)?;
+    let mut conversation = read_conversation(&path)?;
+    if conversation.model_id != model_id {
+        return Err("This conversation belongs to a different model.".to_owned());
+    }
+    let timestamp = now_ms();
+    if conversation.messages.is_empty() {
+        let title: String = user.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(48).collect();
+        conversation.title = if title.is_empty() { "New conversation".to_owned() } else { title };
+    }
+    conversation.messages.push(ChatMessage { role: "user".to_owned(), content: user.to_owned(), created_at: timestamp });
+    conversation.messages.push(ChatMessage { role: "assistant".to_owned(), content: assistant.to_owned(), created_at: now_ms() });
+    conversation.updated_at = now_ms();
+    write_atomic(&path, &conversation)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_root() -> PathBuf {
+        std::env::temp_dir().join(format!("sia-conversations-{}-{}", std::process::id(), NEXT_ID.fetch_add(1, Ordering::Relaxed)))
+    }
+
+    #[test]
+    fn conversation_round_trip_and_title_update() {
+        let root = temp_root();
+        fs::create_dir_all(&root).unwrap();
+        let id = format!("test-{}", NEXT_ID.fetch_add(1, Ordering::Relaxed));
+        let mut value = Conversation {
+            schema_version: CONVERSATION_SCHEMA_VERSION, id: id.clone(), model_id: "model-1".into(),
+            model_name: "Tiny model".into(), title: "New conversation".into(),
+            created_at: now_ms(), updated_at: now_ms(), messages: Vec::new(),
+        };
+        let path = file_path(&root, &id).unwrap();
+        write_atomic(&path, &value).unwrap();
+        value.messages.push(ChatMessage { role: "user".into(), content: "Hello Sia".into(), created_at: now_ms() });
+        value.title = "Hello Sia".into();
+        value.updated_at = now_ms();
+        write_atomic(&path, &value).unwrap();
+        assert_eq!(read_conversation(&path).unwrap(), value);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rejects_path_traversal_and_unknown_roles() {
+        assert!(file_path(Path::new("/tmp"), "../settings").is_err());
+        let root = temp_root();
+        fs::create_dir_all(&root).unwrap();
+        let value = Conversation {
+            schema_version: CONVERSATION_SCHEMA_VERSION, id: "bad-role".into(), model_id: "m".into(),
+            model_name: "Model".into(), title: "Test".into(), created_at: 1, updated_at: 1,
+            messages: vec![ChatMessage { role: "system".into(), content: "no".into(), created_at: 1 }],
+        };
+        let path = file_path(&root, "bad-role").unwrap();
+        let bytes = serde_json::to_vec(&value).unwrap();
+        fs::write(&path, bytes).unwrap();
+        assert!(read_conversation(&path).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+}
