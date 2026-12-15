@@ -485,3 +485,121 @@ mod tests {
         assert!(!valid_id(""));
     }
 }
+
+
+/// A Hugging Face model directory accepted as a future LoRA training input.
+/// This inspection never imports, copies, opens for writing, or modifies model files.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrainingModelInspection {
+    pub path: String,
+    pub model_type: String,
+    pub architectures: Vec<String>,
+    pub tensor_file_count: usize,
+    pub tensor_bytes: u64,
+    pub tokenizer_bytes: u64,
+    pub estimated_training_memory_bytes: u64,
+    pub safe_memory_budget_bytes: u64,
+    pub available_memory_bytes: u64,
+    pub likely_to_fit: bool,
+    pub supported: bool,
+    pub warnings: Vec<String>,
+}
+
+#[tauri::command]
+pub fn inspect_training_model(path: String, profile: String) -> Result<TrainingModelInspection, String> {
+    if !valid_profile(&profile) {
+        return Err("Resource profile must be efficiency, balanced, or performance.".into());
+    }
+    let model_dir = Path::new(path.trim())
+        .canonicalize()
+        .map_err(|e| format!("Could not resolve Hugging Face model directory: {e}"))?;
+    if !model_dir.is_dir() {
+        return Err("Training model path must be a directory, not a GGUF file.".into());
+    }
+
+    let config_path = model_dir.join("config.json");
+    let config_meta = fs::metadata(&config_path)
+        .map_err(|_| "Training model directory is missing config.json.".to_owned())?;
+    if !config_meta.is_file() || config_meta.len() > 2 * 1024 * 1024 {
+        return Err("config.json must be a regular file no larger than 2 MiB.".into());
+    }
+    let config_bytes = fs::read(&config_path).map_err(|e| format!("Could not read config.json: {e}"))?;
+    let config: serde_json::Value = serde_json::from_slice(&config_bytes)
+        .map_err(|e| format!("config.json is invalid: {e}"))?;
+    let model_type = config.get("model_type").and_then(|v| v.as_str())
+        .ok_or("config.json does not declare model_type.")?.to_ascii_lowercase();
+    let architectures = config.get("architectures").and_then(|v| v.as_array())
+        .map(|items| items.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect::<Vec<_>>())
+        .unwrap_or_default();
+    let supported = matches!(model_type.as_str(), "llama" | "qwen2")
+        && architectures.iter().any(|name| name.contains("ForCausalLM"));
+    if !supported {
+        return Err(format!(
+            "Unsupported training architecture '{model_type}'. This trainer path currently accepts Llama or Qwen2 causal language models only."
+        ));
+    }
+
+    for required in ["tokenizer.json", "tokenizer_config.json"] {
+        let metadata = fs::metadata(model_dir.join(required))
+            .map_err(|_| format!("Training model directory is missing {required}."))?;
+        if !metadata.is_file() || metadata.len() == 0 || metadata.len() > 64 * 1024 * 1024 {
+            return Err(format!("{required} must be a non-empty regular file no larger than 64 MiB."));
+        }
+    }
+
+    let mut tensor_file_count = 0usize;
+    let mut tensor_bytes = 0u64;
+    for entry in fs::read_dir(&model_dir).map_err(|e| format!("Could not list model directory: {e}"))? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let file_type = entry.file_type().map_err(|e| e.to_string())?;
+        if file_type.is_file()
+            && entry.path().extension().and_then(|v| v.to_str()) == Some("safetensors")
+        {
+            let size = entry.metadata().map_err(|e| e.to_string())?.len();
+            if size == 0 { return Err("A safetensors shard is empty.".into()); }
+            tensor_file_count += 1;
+            tensor_bytes = tensor_bytes.checked_add(size)
+                .ok_or("Combined safetensors size exceeds supported limits.")?;
+        }
+    }
+    if tensor_file_count == 0 {
+        return Err("Training model directory contains no top-level .safetensors weight files.".into());
+    }
+
+    let tokenizer_bytes = ["tokenizer.json", "tokenizer_config.json"]
+        .iter()
+        .map(|name| fs::metadata(model_dir.join(name)).map(|m| m.len()).unwrap_or(0))
+        .sum();
+    // Harpia materializes base weights in FP32. This conservative multiplier
+    // accounts for conversion plus activations/optimizer overhead; it is a gate,
+    // not a promise of successful training.
+    let estimated_training_memory_bytes = tensor_bytes.saturating_mul(3)
+        .saturating_add(1536 * 1024 * 1024);
+    let resource = crate::resource::inspect(&profile);
+    let likely_to_fit = estimated_training_memory_bytes <= resource.safe_memory_budget_bytes
+        && estimated_training_memory_bytes <= resource.available_memory_bytes;
+    let mut warnings = vec![
+        "This is model-directory validation only. It does not start training or modify model files.".to_owned(),
+        "The current chat engine accepts GGUF; this training input must be a separate Hugging Face directory.".to_owned(),
+        "The memory estimate is conservative but heuristic; successful allocation is not guaranteed.".to_owned(),
+        "Only Llama and Qwen2 causal language model configurations are accepted by this planned training path.".to_owned(),
+    ];
+    if !likely_to_fit {
+        warnings.push("The estimated CPU fine-tuning footprint exceeds the current safe budget or available memory. Do not start training with this model on the current resource profile.".to_owned());
+    }
+    Ok(TrainingModelInspection {
+        path: model_dir.to_string_lossy().into_owned(),
+        model_type,
+        architectures,
+        tensor_file_count,
+        tensor_bytes,
+        tokenizer_bytes,
+        estimated_training_memory_bytes,
+        safe_memory_budget_bytes: resource.safe_memory_budget_bytes,
+        available_memory_bytes: resource.available_memory_bytes,
+        likely_to_fit,
+        supported,
+        warnings,
+    })
+}
