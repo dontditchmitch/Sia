@@ -2,13 +2,15 @@
 
 Sia is a lightweight, local-first desktop application for creating, training, managing, and chatting with small language models.
 
-## Current status — 0.6.1 development
+## Current status — 0.6.2 development
 
 Implemented foundations: Tauri 2/Rust desktop shell; on-demand OS/CPU/memory/storage inventory; Efficiency, Balanced, and Performance resource-planning profiles; advisory memory and CPU estimates; persistent local settings; OS-specific app-data folders; local GGUF v2/v3 import and metadata registry.
 
 Implemented in 0.6.0: CPU-only GGUF inference integration through the pure-Rust `llama-rs` runtime; local model loading from Sia's managed model library; an in-memory chat session with model chat-template/tokenizer handling; message generation on a blocking worker so inference does not run on the UI thread; load/unload/status commands; and a chat interface.
 
-Implemented in 0.6.1 (PR #4, CI passed; awaiting merge): versioned local conversation transcripts, conversation creation/history selection, startup transcript restoration, and persistence of completed turns. Saved transcript display does not yet restore runtime token context.
+Implemented in 0.6.1: persistent local conversation transcripts, history selection, startup transcript restoration, and backup recovery. In 0.6.2 development: optional restoration of recent conversation turns into the model's system context, bounded by actual tokenizer counts, a generation reserve, and a 40-turn cap.
+
+Implemented in 0.6.1 (PR #4, CI passed; awaiting merge): versioned local conversation transcripts, conversation creation/history selection, startup transcript restoration, and persistence of completed turns. Saved transcript display and optional context restoration are separate: when enabled, the latest whole turns are included in a clearly marked reference transcript in the system prompt; the feature does not replay messages as native alternating chat-template turns.
 
 Not yet complete: streaming token display, cancellation/stop-generation controls, multiple simultaneous loaded models, GPU acceleration, dataset preparation/training, checkpoint workflows, model downloads, signed updater, and full packaged desktop runtime verification. 0.6.0 is merged into `main` (PR #3, merge commit `1b8993fb02f2f9af912c360a2eb1c4f7e18663ff`).
 
@@ -18,14 +20,14 @@ Open **Models** and enter the full path to a local `.gguf` file. Sia accepts GGU
 
 The registry records the display name, architecture, file type and parameter count when available, file size, local copy path, and import timestamp. This is bounded header/metadata validation—not a complete integrity check of tensor descriptors or tensor payloads. GGUF v1 and non-GGUF formats are not supported by the importer.
 
-## Local chat and inference (0.6.1)
+## Local chat and inference (0.6.2 development)
 
 1. Import a compatible GGUF model from **Models**.
 2. Open **Chat**, select the imported model, and choose **Load model**.
 3. Wait for the local model to load, then send a message.
 4. Choose **Unload** when finished to release model resources.
 
-The runtime is configured CPU-only; no GPU backend is compiled or selected. Model loading and generation run in background blocking workers. Conversation transcripts are stored locally and survive restarts. The runtime's token context is still session-only: reopening a saved transcript does not replay prior turns into the model, and the UI warns that context starts fresh. Replies are currently returned as complete messages rather than streamed token-by-token. The context is capped at 1,024 tokens and generation at 128 tokens per turn in this initial integration. These are conservative initial limits, not configurable settings yet.
+The runtime is configured CPU-only; no GPU backend is compiled or selected. Model loading and generation run in background blocking workers. Conversation transcripts are stored locally and survive restarts. The runtime's token context is session-only. When loading a conversation, **Restore recent context** is enabled by default; Sia measures the formatted prompt with the model tokenizer, restores only the newest complete turns that fit, reserves 128 tokens for the next user message and the configured 128-token response, and considers at most 40 turns. The UI reports restored and omitted turns. Disable the option for a fresh context. Replies are currently returned as complete messages rather than streamed token-by-token. The context is capped at 1,024 tokens and generation at 128 tokens per turn in this initial integration. These are conservative initial limits, not configurable settings yet.
 
 A successful import does not guarantee that every GGUF architecture or model variant is supported by the inference runtime. The importer accepts GGUF v2/v3 headers, while actual loadability depends on the runtime's architecture and tensor support. Model compatibility should be tested on the target model before relying on it.
 
@@ -89,6 +91,7 @@ The 0.6.1 PR CI run (**49639853830**) passed frontend syntax, Windows and Ubuntu
 The initial 0.6.0 CI run (**49629109456**) exposed a formatting issue. It was corrected before merge. Final PR CI run **49630637631** passed frontend syntax and Windows/Ubuntu Rust formatting, unit tests, and Cargo check. No local Rust formatter, test, or build result is claimed. An actual model-load/chat smoke test against a real compatible GGUF model remains outstanding and is not part of the current CI workflow.
 
 ## Documentation
+- [0.6.2 context restoration update dump](docs/update-dumps/v0.6.2-context-restoration.md)
 
 - [Architecture and Feature Guide](docs/architecture-and-feature-guide.md)
 - [Changelog](docs/CHANGELOG.md)
