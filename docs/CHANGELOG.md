@@ -13,7 +13,7 @@
 ### Verification
 - Implementation and CI validation pending. No local Rust formatting, test, build, or real-model smoke-test result is claimed.
 
-## [0.6.1] - In development
+## [0.6.1] - 2026-12-15
 ### Added
 - Version-1 local conversation documents in the application-data conversations folder, with model identity, timestamps, title, and ordered user/assistant turns.
 - Conversation creation, listing, loading, and atomic persistence after successful inference turns.
@@ -28,6 +28,7 @@
 ### Verification
 - Initial CI run **49636972765** passed frontend syntax but failed both Windows and Ubuntu Rust jobs at `cargo fmt --check` because the two new Rust files were not rustfmt-formatted; Rust tests and Cargo check were skipped.
 - Applied rustfmt to both files. Final PR CI run **49639853830** passed frontend syntax, Windows and Ubuntu formatting, Rust unit tests, and Cargo check.
+- PR #4 was squash-merged into main with merge commit `f6f76c06dbb3b73c377dce76039b9ba4ce389ad6`.
 
 
 ## [0.6.0] - 2026-12-15
