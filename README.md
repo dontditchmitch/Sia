@@ -70,7 +70,7 @@ To regenerate icons independently, run `npm run icons`. Generated platform icon 
 
 Sia stores settings and user data beneath the OS-specific Tauri application-data directory, not beside the executable. Settings use a versioned JSON schema and are saved when the resource profile changes. Before replacing settings, Sia preserves a `settings.json.bak` copy. If settings are invalid, Sia attempts backup recovery; otherwise it uses safe defaults while preserving the original file and displaying a warning.
 
-Storage folders are initialized for settings, models, datasets, conversations, checkpoints, logs, and backups. Imported GGUF model files are copied into the local models folder; model metadata is stored in `models/registry.json` using schema version 1. Conversation transcripts are stored as versioned JSON documents in the conversations folder. Model token context is separate, in memory only, and is not restored from those documents. Cloud synchronization and destructive cleanup are not implemented. Back up the app-data directory to preserve settings and imported models.
+Storage folders are initialized for settings, models, datasets, conversations, checkpoints, logs, and backups. Imported GGUF model files are copied into the local models folder; model metadata is stored in `models/registry.json` using schema version 1. Conversation transcripts are stored as version-1 JSON documents in the conversations folder. Replaced files retain one `.json.bak` recovery copy. Model token context is separate, in memory only, and is not restored from those documents. Cloud synchronization and destructive cleanup are not implemented. Back up the app-data directory to preserve settings and imported models.
 
 ## Resource manager
 
