@@ -282,6 +282,7 @@ pub fn import(
     }
     let parsed = parse_gguf(&canonical)?;
     let root = root.to_path_buf();
+    let mut registry = load_registry(&root)?;
     let models_dir = root.join("models");
     fs::create_dir_all(&models_dir)
         .map_err(|e| format!("Could not initialize models directory: {e}"))?;
@@ -319,7 +320,6 @@ pub fn import(
         path: destination.display().to_string(),
         imported_at: timestamp.as_millis() as u64,
     };
-    let mut registry = load_registry(&root)?;
     registry.schema_version = 1;
     registry.models.push(record.clone());
     if let Err(error) = save_registry(&root, &registry) {
