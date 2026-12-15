@@ -107,7 +107,7 @@ The user message is validated (non-empty, at most 16 KiB) and passed to the load
 
 Tauri commands:
 - `load_model(model_id)`
-- `send_message(message)`
+- `send_message(conversation_id, message)`
 - `unload_model()`
 - `get_model_status()`
 - `create_conversation(model_id, model_name)`, `list_conversations()`, and `get_conversation(conversation_id)`
