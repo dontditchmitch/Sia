@@ -187,6 +187,7 @@ fn verify_dataset(root: &Path, id: &str) -> Result<(String, u64, u64), String> {
     }
     let source_path = root.join("datasets/imports").join(format!("{id}.json"));
     let prepared_path = root.join("datasets/prepared").join(&manifest.prepared.file_name);
+    if manifest.prepared.byte_length == 0 { return Err("Selected prepared dataset is empty.".into()); }
     let source = fs::read(source_path).map_err(|e| format!("Selected dataset source is missing: {e}"))?;
     let prepared = fs::read(prepared_path).map_err(|e| format!("Selected prepared dataset is missing: {e}"))?;
     if source.len() as u64 != manifest.source.byte_length || checksum(&source) != manifest.source.hash {
@@ -253,6 +254,9 @@ pub fn create_training_plan(
     config: TrainingConfig,
 ) -> Result<TrainingPlan, String> {
     config.validate()?;
+    if !matches!(profile.as_str(), "efficiency" | "balanced" | "performance") {
+        return Err("Resource profile must be efficiency, balanced, or performance.".into());
+    }
     let root = app_root(&app)?;
     let (dataset_name, conversations, messages) = verify_dataset(&root, &config.dataset_id)?;
     let model = verify_model(&root, &config.model_id)?;
