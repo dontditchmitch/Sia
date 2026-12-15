@@ -862,3 +862,53 @@ document.querySelector("#refresh-training-plans")?.addEventListener("click", ref
 document.querySelector("#refresh-training-inputs")?.addEventListener("click", refreshTrainingSources);
 void refreshTrainingSources();
 void refreshTrainingPlans();
+
+
+const inspectTrainingModelButton = document.querySelector("#inspect-training-model");
+const trainingModelInspection = document.querySelector("#training-model-inspection");
+inspectTrainingModelButton?.addEventListener("click", async () => {
+  const path = document.querySelector("#training-model-directory").value.trim();
+  if (!path) {
+    trainingModelInspection.textContent = "Enter the full path to a Hugging Face model directory.";
+    return;
+  }
+  inspectTrainingModelButton.disabled = true;
+  trainingModelInspection.textContent = "Checking architecture, tokenizer files, safetensors weights, and available memory…";
+  try {
+    const result = await invoke("inspect_training_model", { path, profile: profileSelect.value });
+    trainingModelInspection.replaceChildren();
+    const heading = document.createElement("strong");
+    heading.className = result.likelyToFit ? "fit-positive" : "fit-warning";
+    heading.textContent = result.likelyToFit ? "Supported model · within estimated memory budget" : "Supported architecture · blocked by memory estimate";
+    trainingModelInspection.append(heading);
+    for (const [label, value] of [
+      ["Architecture", result.modelType + (result.architectures.length ? " · " + result.architectures.join(", ") : "")],
+      ["Safetensors shards", String(result.tensorFileCount)],
+      ["Weight files", formatBytes(result.tensorBytes)],
+      ["Tokenizer files", formatBytes(result.tokenizerBytes)],
+      ["Estimated CPU training memory", formatBytes(result.estimatedTrainingMemoryBytes)],
+      ["Safe memory budget", formatBytes(result.safeMemoryBudgetBytes)],
+      ["Available memory", formatBytes(result.availableMemoryBytes)],
+      ["Directory", result.path],
+    ]) {
+      const row = document.createElement("div");
+      row.className = "hardware-row";
+      const key = document.createElement("span");
+      key.textContent = label;
+      const detail = document.createElement("strong");
+      detail.textContent = value;
+      row.append(key, detail);
+      trainingModelInspection.append(row);
+    }
+    for (const warningText of result.warnings) {
+      const warning = document.createElement("p");
+      warning.className = "muted small-note";
+      warning.textContent = warningText;
+      trainingModelInspection.append(warning);
+    }
+  } catch (error) {
+    trainingModelInspection.textContent = "Training model inspection failed: " + String(error);
+  } finally {
+    inspectTrainingModelButton.disabled = false;
+  }
+});
