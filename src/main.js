@@ -21,6 +21,7 @@ const refreshButton = document.querySelector("#refresh-resources");
 const resourceStatus = document.querySelector("#resource-status");
 const estimateButton = document.querySelector("#estimate-workload");
 const estimateResult = document.querySelector("#estimate-result");
+const storageStatus = document.querySelector("#storage-status");
 
 function formatBytes(bytes) {
   if (!Number.isFinite(bytes) || bytes < 0) return "Unknown";
@@ -69,7 +70,61 @@ async function refreshResources() {
 }
 
 refreshButton?.addEventListener("click", refreshResources);
-profileSelect?.addEventListener("change", refreshResources);
+
+async function persistSettings() {
+  try {
+    await invoke("save_app_settings", { settings: { schemaVersion: 1, resourceProfile: profileSelect.value } });
+  } catch (error) {
+    resourceStatus.textContent = `Could not save settings: ${String(error)}`;
+  }
+}
+
+profileSelect?.addEventListener("change", async () => {
+  await persistSettings();
+  await refreshResources();
+});
+
+async function loadLocalState() {
+  try {
+    const settings = await invoke("get_app_settings");
+    if (["efficiency", "balanced", "performance"].includes(settings.resourceProfile)) {
+      profileSelect.value = settings.resourceProfile;
+    }
+  } catch (error) {
+    resourceStatus.textContent = `Could not load saved settings: ${String(error)}`;
+  }
+  try {
+    const storage = await invoke("inspect_storage");
+    storageStatus.replaceChildren();
+    const entries = [
+      ["Application data", storage.root], ["Settings", storage.settings],
+      ["Models", storage.models], ["Datasets", storage.datasets],
+      ["Conversations", storage.conversations], ["Checkpoints", storage.checkpoints],
+      ["Logs", storage.logs], ["Backups", storage.backups],
+    ];
+    for (const [label, value] of entries) {
+      const row = document.createElement("div");
+      row.className = "hardware-row";
+      const name = document.createElement("span");
+      name.textContent = label;
+      const detail = document.createElement("strong");
+      detail.textContent = value;
+      detail.title = value;
+      row.append(name, detail);
+      storageStatus.append(row);
+    }
+    if (storage.warning) {
+      const warning = document.createElement("p");
+      warning.className = "fit-warning small-note";
+      warning.textContent = storage.warning;
+      storageStatus.append(warning);
+    }
+  } catch (error) {
+    storageStatus.textContent = `Could not inspect local storage: ${String(error)}`;
+  }
+}
+
+void loadLocalState();
 
 estimateButton?.addEventListener("click", async () => {
   estimateButton.disabled = true;
