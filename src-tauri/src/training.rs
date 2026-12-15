@@ -178,7 +178,7 @@ fn verify_dataset(root: &Path, id: &str) -> Result<(String, u64, u64), String> {
     if manifest.manifest_schema_version != 1 || manifest.dataset_id != id {
         return Err("Selected dataset manifest has an unsupported schema or mismatched ID.".into());
     }
-    if manifest.source.file_name.is_empty() || manifest.source.file_name.contains(['/', '\\']) {
+    if manifest.source.file_name.is_empty() || manifest.source.file_name.contains('/') || manifest.source.file_name.contains('\\') {
         return Err("Selected dataset source filename is invalid.".into());
     }
     if manifest.prepared.file_name != format!("{id}.jsonl") {
