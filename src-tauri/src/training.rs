@@ -110,6 +110,7 @@ struct DatasetManifest {
     counts: DatasetCounts,
 }
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Artifact {
     file_name: String,
     byte_length: u64,
