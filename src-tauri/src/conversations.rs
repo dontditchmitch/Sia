@@ -144,8 +144,11 @@ pub fn list_conversations(app: AppHandle) -> Result<Vec<ConversationSummary>, St
     for entry in entries {
         let entry = entry.map_err(|e| format!("Could not read conversation directory: {e}"))?;
         let path = entry.path();
-        if path.extension().and_then(|v| v.to_str()) != Some("json") { continue; }
-        let conversation = read_conversation(&path)?;
+        let name = path.file_name().and_then(|v| v.to_str()).unwrap_or_default();
+        if !name.ends_with(".json") && !name.ends_with(".json.bak") { continue; }
+        let primary = if name.ends_with(".json.bak") { path.with_extension("") } else { path };
+        if summaries.iter().any(|item: &ConversationSummary| item.id == primary.file_stem().and_then(|v| v.to_str()).unwrap_or_default()) { continue; }
+        let conversation = read_conversation(&primary)?;
         summaries.push(ConversationSummary {
             id: conversation.id, model_id: conversation.model_id, model_name: conversation.model_name,
             title: conversation.title, created_at: conversation.created_at,
