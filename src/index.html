@@ -55,7 +55,13 @@
         <div class="training-layout">
           <div class="section-card">
             <p class="eyebrow">TRAINING WORKSPACE · 0.9.0 DEVELOPMENT</p>
-            <h2>Training model compatibility</h2>\n            <p class="muted">Select a local Hugging Face model directory containing config.json, tokenizer.json, tokenizer_config.json, and safetensors weights. This is separate from the GGUF chat library. Inspection does not start training.</p>\n            <label class="field-label" for="training-model-directory">Hugging Face model directory</label>\n            <input id="training-model-directory" class="field-control" type="text" autocomplete="off" spellcheck="false" placeholder="C:\\Models\\Qwen2.5-0.5B-Instruct" />\n            <button id="inspect-training-model" class="secondary-button" type="button">Inspect training model</button>\n            <div id="training-model-inspection" class="resource-status" role="status" aria-live="polite">No training model directory has been inspected.</div>\n            <h2>Configure a future training run</h2>
+            <h2>Training model compatibility</h2>
+            <p class="muted">Select a local Hugging Face model directory containing config.json, tokenizer.json, tokenizer_config.json, and safetensors weights. This is separate from the GGUF chat library. Inspection does not start training.</p>
+            <label class="field-label" for="training-model-directory">Hugging Face model directory</label>
+            <input id="training-model-directory" class="field-control" type="text" autocomplete="off" spellcheck="false" placeholder="C:\\Models\\Qwen2.5-0.5B-Instruct" />
+            <button id="inspect-training-model" class="secondary-button" type="button">Inspect training model</button>
+            <div id="training-model-inspection" class="resource-status" role="status" aria-live="polite">No training model directory has been inspected.</div>
+            <h2>Configure a future training run</h2>
             <p class="muted">Legacy GGUF preflight plans remain available for compatibility. Actual LoRA execution is not yet enabled in this development step.</p>
             <label class="field-label" for="training-dataset">Prepared dataset</label>
             <select id="training-dataset" class="field-control"><option value="">No verified datasets</option></select>
