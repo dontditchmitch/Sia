@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod model;
 mod resource;
 mod storage;
 mod system;
@@ -31,7 +32,9 @@ fn main() {
             estimate_workload,
             storage::get_app_settings,
             storage::save_app_settings,
-            storage::inspect_storage
+            storage::inspect_storage,
+            model::list_models,
+            model::import_model
         ])
         .run(tauri::generate_context!())
         .expect("failed to run Sia desktop application");
