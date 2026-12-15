@@ -18,7 +18,8 @@ Sia is a lightweight, local-first desktop application for creating, training, ma
 - **Local settings/storage:** `src-tauri/src/storage.rs`.
 - **GGUF import/registry:** `src-tauri/src/model.rs`.
 - **Inference state and commands:** `src-tauri/src/inference.rs`.
-- **Conversation documents and storage:** `src-tauri/src/conversations.rs`.\n- **Dataset import, validation, and preparation:** `src-tauri/src/datasets.rs`.
+- **Conversation documents and storage:** `src-tauri/src/conversations.rs`.
+- **Dataset import, validation, and preparation:** `src-tauri/src/datasets.rs`.\n- **Dataset import, validation, and preparation:** `src-tauri/src/datasets.rs`.
 - **Entry point/command registration:** `src-tauri/src/main.rs`.
 - **Continuous checks:** `.github/workflows/ci.yml`.
 
@@ -128,9 +129,13 @@ GGUF import support and runtime architecture support are separate. The importer 
 
 Chat must not silently train or alter model weights.
 
-## Training and datasets — planned
+## Dataset import and preparation (0.7.0)
 
-Sia is intended to support training from scratch and fine-tuning compatible models. Dataset import must preserve originals, preview and validate records, and produce separate prepared data. Training should report progress/metrics and preserve recoverable checkpoints. Small datasets and low-end hardware impose real limits; training loss is not conversational quality.
+The Datasets view accepts local JSON exports as a conversation object with messages, an object with a conversations array, or an array of conversation objects. Each message must expose a role and text content (string, text-part array, or object with text/parts). User and assistant messages are retained in original order. Other roles and empty messages are skipped with warnings; conversations lacking either training role are excluded. Duplicate IDs, invalid JSON/shape, unsupported message content, and messages above 64 KiB are rejected. Input is bounded to 64 MiB, 100,000 conversations, and 1,000,000 messages per conversation.
+
+Preview reads and validates without writing. Preparation is a separate explicit action. The unchanged source is copied to app-data datasets/imports, normalized records are emitted as one JSONL conversation per line under datasets/prepared, and a schema-version-1 manifest is written under datasets/manifests. The manifest includes source/prepared file names, sizes, FNV-1a 64-bit checksums, counts, accepted roles, ordering rules, and warnings. Dataset listing rechecks both artifact sizes and checksums and surfaces integrity warnings; manifest paths are constrained to generated filenames. FNV-1a is not cryptographic. Artifacts use temporary-file publication and the manifest is published last.
+
+This milestone prepares data only. No training or fine-tuning jobs, model-weight changes, progress metrics, or checkpoints are implemented. Chat remains separate from training.
 
 ## Models, checkpoints, and data content — planned
 
