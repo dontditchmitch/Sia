@@ -178,8 +178,9 @@ fn normalize(root: &Value, name: &str, bytes: usize) -> Result<(Vec<Value>, Prev
                 Value::Object(o) => o
                     .get("text")
                     .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned(),
+                    .map(str::to_owned)
+                    .or_else(|| o.get("parts").and_then(Value::as_array).map(|parts| parts.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("")))
+                    .unwrap_or_default(),
                 _ => {
                     return Err(format!(
                         "Conversation {} message {} has unsupported content.",
@@ -290,6 +291,8 @@ pub fn prepare_dataset(app: AppHandle, source_path: String) -> Result<Prepared, 
         source_hash_fnv1a64: sh,
         prepared_hash_fnv1a64: ph,
         created_at: created,
+        integrity_valid: true,
+        integrity_message: None,
     };
     Ok(Prepared {
         record: r,
@@ -368,6 +371,8 @@ pub fn list_datasets(app: AppHandle) -> Result<Vec<Record>, String> {
                 .unwrap_or("")
                 .into(),
             created_at: v["createdAt"].as_u64().unwrap_or(0) as u128,
+            integrity_valid,
+            integrity_message,
         });
     }
     out.sort_by(|a, b| b.created_at.cmp(&a.created_at));
