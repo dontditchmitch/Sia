@@ -14,13 +14,21 @@ fn inspect_resources(profile: String) -> resource::ResourceStatus {
 }
 
 #[tauri::command]
-fn estimate_workload(profile: String, workload: String, model_size_gb: f64) -> Result<resource::WorkloadEstimate, String> {
+fn estimate_workload(
+    profile: String,
+    workload: String,
+    model_size_gb: f64,
+) -> Result<resource::WorkloadEstimate, String> {
     resource::estimate(&profile, &workload, model_size_gb)
 }
 
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![inspect_system, inspect_resources, estimate_workload])
+        .invoke_handler(tauri::generate_handler![
+            inspect_system,
+            inspect_resources,
+            estimate_workload
+        ])
         .run(tauri::generate_context!())
         .expect("failed to run Sia desktop application");
 }
