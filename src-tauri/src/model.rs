@@ -80,6 +80,17 @@ fn read_string<R: Read>(reader: &mut R) -> Result<String, String> {
 }
 
 fn skip_value<R: Read>(reader: &mut R, value_type: u32) -> Result<Option<u64>, String> {
+    skip_value_depth(reader, value_type, 0)
+}
+
+fn skip_value_depth<R: Read>(
+    reader: &mut R,
+    value_type: u32,
+    depth: u32,
+) -> Result<Option<u64>, String> {
+    if depth > 32 {
+        return Err("GGUF metadata array nesting exceeds the safety limit.".to_owned());
+    }
     let mut bytes = [0; 8];
     let width = match value_type {
         0 | 1 | 7 => 1,
@@ -97,7 +108,7 @@ fn skip_value<R: Read>(reader: &mut R, value_type: u32) -> Result<Option<u64>, S
                 return Err("GGUF metadata array is too large.".to_owned());
             }
             for _ in 0..count {
-                let _ = skip_value(reader, element_type)?;
+                let _ = skip_value_depth(reader, element_type, depth + 1)?;
             }
             return Ok(None);
         }
@@ -388,6 +399,19 @@ mod tests {
         assert_eq!(parsed.architecture.as_deref(), Some("llama"));
         assert_eq!(parsed.name.as_deref(), Some("Test model"));
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rejects_excessively_nested_metadata_arrays() {
+        let mut bytes = Vec::new();
+        for _ in 0..34 {
+            bytes.extend_from_slice(&9u32.to_le_bytes());
+            bytes.extend_from_slice(&1u64.to_le_bytes());
+        }
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes.push(0);
+        let mut reader = std::io::Cursor::new(bytes);
+        assert!(skip_value(&mut reader, 9).is_err());
     }
 
     #[test]
