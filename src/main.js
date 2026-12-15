@@ -360,6 +360,8 @@ chatForm?.addEventListener("submit", async (event) => {
   chatInput.value = "";
   chatInput.disabled = true;
   sendChatButton.disabled = true;
+  conversationSelect.disabled = true;
+  newConversationButton.disabled = true;
   chatModelStatus.textContent = "Generating on the CPU…";
   const pending = document.createElement("p");
   pending.className = "muted chat-pending";
@@ -376,10 +378,13 @@ chatForm?.addEventListener("submit", async (event) => {
     chatModelStatus.textContent = "Ready · CPU inference";
   } catch (error) {
     pending.remove();
+    chatInput.value = message;
     chatModelStatus.textContent = `Generation failed: ${String(error)}`;
   } finally {
     chatInput.disabled = false;
     sendChatButton.disabled = false;
+    conversationSelect.disabled = false;
+    newConversationButton.disabled = false;
     chatInput.focus();
   }
 });
