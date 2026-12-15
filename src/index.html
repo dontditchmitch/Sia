@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#111827" />
+    <meta name="description" content="Sia — a lightweight, local-first language model studio." />
+    <title>Sia</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand"><span class="brand-mark">S</span><span>Sia</span></div>
+        <nav aria-label="Main navigation">
+          <button class="nav-item active" data-view="chat" aria-current="page">Chat</button>
+          <button class="nav-item" data-view="training">Training <span class="soon">Soon</span></button>
+          <button class="nav-item" data-view="models">Models <span class="soon">Soon</span></button>
+        </nav>
+        <div class="sidebar-bottom">
+          <button class="nav-item" data-view="settings">Settings</button>
+          <span class="version">Sia 0.1.0 · Foundation</span>
+        </div>
+      </aside>
+
+      <main class="main-panel">
+        <header class="topbar">
+          <div><p class="eyebrow">LOCAL LANGUAGE MODEL STUDIO</p><h1 id="page-title">Chat</h1></div>
+          <div class="status-pill"><span class="status-dot"></span> Foundation build</div>
+        </header>
+
+        <section class="content" id="view-chat">
+          <div class="welcome-card">
+            <div class="welcome-icon">S</div>
+            <p class="eyebrow">WELCOME TO SIA</p>
+            <h2>A small, adaptable home for your language models.</h2>
+            <p class="muted">The desktop foundation is in place. Model loading and chat generation will arrive in a later milestone.</p>
+            <div class="notice"><strong>No model loaded</strong><span>Chat becomes available after the model engine is implemented.</span></div>
+          </div>
+        </section>
+
+        <section class="content hidden" id="view-training">
+          <div class="section-card"><p class="eyebrow">TRAINING WORKSPACE</p><h2>Training is not available yet</h2><p class="muted">Dataset import, preparation, training controls, progress reporting, and checkpoint recovery will be introduced in future updates.</p></div>
+        </section>
+
+        <section class="content hidden" id="view-models">
+          <div class="section-card"><p class="eyebrow">MODEL LIBRARY</p><h2>Your models will live here</h2><p class="muted">Model creation, import, inspection, versioning, and checkpoint management are planned.</p></div>
+        </section>
+
+        <section class="content hidden" id="view-settings">
+          <div class="section-card"><p class="eyebrow">PREFERENCES</p><h2>Settings</h2><p class="muted">Adaptive resource profiles and system information will be added after the system detection foundation is implemented.</p><div class="setting-row"><span>Performance profile</span><span class="tag">Automatic · planned</span></div><div class="setting-row"><span>Local-first storage</span><span class="tag good">Design default</span></div></div>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
