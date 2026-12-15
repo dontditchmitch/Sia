@@ -2,13 +2,13 @@
 
 Sia is a lightweight, local-first desktop application for creating, training, managing, and chatting with small language models.
 
-## Current status — 0.6.0 development
+## Current status — 0.6.0
 
 Implemented foundations: Tauri 2/Rust desktop shell; on-demand OS/CPU/memory/storage inventory; Efficiency, Balanced, and Performance resource-planning profiles; advisory memory and CPU estimates; persistent local settings; OS-specific app-data folders; local GGUF v2/v3 import and metadata registry.
 
-Implemented on the 0.6.0 development branch: CPU-only GGUF inference integration through the pure-Rust `llama-rs` runtime; local model loading from Sia's managed model library; an in-memory chat session with model chat-template/tokenizer handling; message generation on a blocking worker so inference does not run on the UI thread; load/unload/status commands; and a chat interface.
+Implemented in 0.6.0: CPU-only GGUF inference integration through the pure-Rust `llama-rs` runtime; local model loading from Sia's managed model library; an in-memory chat session with model chat-template/tokenizer handling; message generation on a blocking worker so inference does not run on the UI thread; load/unload/status commands; and a chat interface.
 
-Not yet complete: streaming token display, persistent conversations, cancellation/stop-generation controls, multiple simultaneous loaded models, GPU acceleration, dataset preparation/training, checkpoint workflows, model downloads, signed updater, and full packaged desktop runtime verification. 0.6.0 is still under development and has not been merged.
+Not yet complete: streaming token display, persistent conversations, cancellation/stop-generation controls, multiple simultaneous loaded models, GPU acceleration, dataset preparation/training, checkpoint workflows, model downloads, signed updater, and full packaged desktop runtime verification. 0.6.0 is merged into `main` (PR #3, merge commit `1b8993fb02f2f9af912c360a2eb1c4f7e18663ff`).
 
 ## Model library (0.5.0)
 
@@ -82,7 +82,7 @@ Resource estimates are advisory approximations. They do not guarantee that a mod
 
 The 0.5.0 PR was merged into `main` with merge commit `5ea23ad0ad0162421e17a0e38420dae094ee43e0`. GitHub Actions run **49626947141** passed on Windows and Ubuntu, including icon generation, Rust formatting, Rust tests, Cargo check, and frontend syntax. This does not cover packaged installer creation or interactive desktop inference.
 
-The first 0.6.0 CI run (**49629109456**) passed frontend syntax but both Windows and Ubuntu Rust jobs stopped at the same `cargo fmt --check` formatting issue; Rust tests and Cargo check were therefore skipped. That formatting issue has been corrected on the development branch and requires a fresh CI run. No local Rust formatter, test, or build result is claimed. An actual model-load/chat smoke test requires a compatible GGUF fixture/model and is not part of the current CI workflow.
+The initial 0.6.0 CI run (**49629109456**) exposed a formatting issue. It was corrected before merge. Final PR CI run **49630637631** passed frontend syntax and Windows/Ubuntu Rust formatting, unit tests, and Cargo check. No local Rust formatter, test, or build result is claimed. An actual model-load/chat smoke test against a real compatible GGUF model remains outstanding and is not part of the current CI workflow.
 
 ## Documentation
 
