@@ -44,9 +44,7 @@ impl TrainingConfig {
         {
             return Err("Sequence length must be a power of two between 128 and 2048.".into());
         }
-        if !self.learning_rate.is_finite()
-            || !(0.000001..=0.01).contains(&self.learning_rate)
-        {
+        if !self.learning_rate.is_finite() || !(0.000001..=0.01).contains(&self.learning_rate) {
             return Err("Learning rate must be between 0.000001 and 0.01.".into());
         }
         if !(1..=100_000).contains(&self.checkpoint_every_steps) {
@@ -125,9 +123,7 @@ struct DatasetCounts {
 }
 
 fn valid_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 100
-        && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    !id.is_empty() && id.len() <= 100 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 fn now() -> u64 {
     SystemTime::now()
@@ -173,48 +169,75 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     result
 }
 fn verify_dataset(root: &Path, id: &str) -> Result<(String, u64, u64), String> {
-    let manifest_path = root.join("datasets/manifests").join(format!("{id}.manifest.json"));
-    let bytes = fs::read(&manifest_path).map_err(|e| format!("Could not read selected dataset manifest: {e}"))?;
+    let manifest_path = root
+        .join("datasets/manifests")
+        .join(format!("{id}.manifest.json"));
+    let bytes = fs::read(&manifest_path)
+        .map_err(|e| format!("Could not read selected dataset manifest: {e}"))?;
     let manifest: DatasetManifest = serde_json::from_slice(&bytes)
         .map_err(|e| format!("Selected dataset manifest is invalid: {e}"))?;
     if manifest.manifest_schema_version != 1 || manifest.dataset_id != id {
         return Err("Selected dataset manifest has an unsupported schema or mismatched ID.".into());
     }
-    if manifest.source.file_name.is_empty() || manifest.source.file_name.contains('/') || manifest.source.file_name.contains('\\') {
+    if manifest.source.file_name.is_empty()
+        || manifest.source.file_name.contains('/')
+        || manifest.source.file_name.contains('\\')
+    {
         return Err("Selected dataset source filename is invalid.".into());
     }
     if manifest.prepared.file_name != format!("{id}.jsonl") {
         return Err("Selected dataset prepared filename is invalid.".into());
     }
     let source_path = root.join("datasets/imports").join(format!("{id}.json"));
-    let prepared_path = root.join("datasets/prepared").join(&manifest.prepared.file_name);
-    if manifest.prepared.byte_length == 0 { return Err("Selected prepared dataset is empty.".into()); }
-    let source = fs::read(source_path).map_err(|e| format!("Selected dataset source is missing: {e}"))?;
-    let prepared = fs::read(prepared_path).map_err(|e| format!("Selected prepared dataset is missing: {e}"))?;
-    if source.len() as u64 != manifest.source.byte_length || checksum(&source) != manifest.source.hash {
+    let prepared_path = root
+        .join("datasets/prepared")
+        .join(&manifest.prepared.file_name);
+    if manifest.prepared.byte_length == 0 {
+        return Err("Selected prepared dataset is empty.".into());
+    }
+    let source =
+        fs::read(source_path).map_err(|e| format!("Selected dataset source is missing: {e}"))?;
+    let prepared = fs::read(prepared_path)
+        .map_err(|e| format!("Selected prepared dataset is missing: {e}"))?;
+    if source.len() as u64 != manifest.source.byte_length
+        || checksum(&source) != manifest.source.hash
+    {
         return Err("Selected dataset source failed its manifest integrity check.".into());
     }
-    if prepared.len() as u64 != manifest.prepared.byte_length || checksum(&prepared) != manifest.prepared.hash {
+    if prepared.len() as u64 != manifest.prepared.byte_length
+        || checksum(&prepared) != manifest.prepared.hash
+    {
         return Err("Selected prepared dataset failed its manifest integrity check.".into());
     }
     if manifest.counts.prepared_conversations == 0 || manifest.counts.prepared_messages < 2 {
         return Err("Selected dataset contains no usable training conversations.".into());
     }
-    Ok((manifest.source.file_name, manifest.counts.prepared_conversations, manifest.counts.prepared_messages))
+    Ok((
+        manifest.source.file_name,
+        manifest.counts.prepared_conversations,
+        manifest.counts.prepared_messages,
+    ))
 }
 fn verify_model(root: &Path, id: &str) -> Result<ModelRecord, String> {
     let registry_path = root.join("models/registry.json");
-    let bytes = fs::read(registry_path).map_err(|e| format!("Could not read local model registry: {e}"))?;
+    let bytes =
+        fs::read(registry_path).map_err(|e| format!("Could not read local model registry: {e}"))?;
     let registry: ModelRegistry = serde_json::from_slice(&bytes)
         .map_err(|e| format!("Local model registry is invalid: {e}"))?;
     if registry.schema_version != 1 {
         return Err("Unsupported model registry schema.".into());
     }
-    let model = registry.models.into_iter().find(|model| model.id == id)
+    let model = registry
+        .models
+        .into_iter()
+        .find(|model| model.id == id)
         .ok_or("Selected model is not in the local model library.")?;
-    let models_dir = root.join("models").canonicalize()
+    let models_dir = root
+        .join("models")
+        .canonicalize()
         .map_err(|e| format!("Could not resolve managed models directory: {e}"))?;
-    let model_path = Path::new(&model.path).canonicalize()
+    let model_path = Path::new(&model.path)
+        .canonicalize()
         .map_err(|e| format!("Selected model file is missing: {e}"))?;
     if !model_path.starts_with(&models_dir) || !model_path.is_file() {
         return Err("Selected model path is outside Sia's managed model directory.".into());
@@ -227,12 +250,21 @@ fn verify_model(root: &Path, id: &str) -> Result<ModelRecord, String> {
 }
 fn checkpoint_probe(root: &Path) -> Result<PathBuf, String> {
     let dir = root.join("checkpoints");
-    fs::create_dir_all(&dir).map_err(|e| format!("Could not initialize checkpoint directory: {e}"))?;
-    let probe = dir.join(format!(".sia-checkpoint-probe-{}-{}.tmp", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    fs::create_dir_all(&dir)
+        .map_err(|e| format!("Could not initialize checkpoint directory: {e}"))?;
+    let probe = dir.join(format!(
+        ".sia-checkpoint-probe-{}-{}.tmp",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
     let result = (|| {
-        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&probe)
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&probe)
             .map_err(|e| format!("Checkpoint directory is not writable: {e}"))?;
-        file.write_all(b"Sia checkpoint preflight probe").map_err(|e| e.to_string())?;
+        file.write_all(b"Sia checkpoint preflight probe")
+            .map_err(|e| e.to_string())?;
         file.sync_all().map_err(|e| e.to_string())?;
         Ok(())
     })();
@@ -262,10 +294,19 @@ pub fn create_training_plan(
     let (dataset_name, conversations, messages) = verify_dataset(&root, &config.dataset_id)?;
     let model = verify_model(&root, &config.model_id)?;
     let resource = crate::resource::inspect(&profile);
-    let estimated = estimate_memory(model.file_size_bytes, config.batch_size, config.sequence_length);
+    let estimated = estimate_memory(
+        model.file_size_bytes,
+        config.batch_size,
+        config.sequence_length,
+    );
     let fits = estimated <= resource.safe_memory_budget_bytes;
     let checkpoint_dir = checkpoint_probe(&root)?;
-    let id = format!("plan-{}-{}-{}", now(), std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+    let id = format!(
+        "plan-{}-{}-{}",
+        now(),
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    );
     let mut warnings = vec![
         "This is a saved preflight plan only. No training process has been started.".to_owned(),
         "Memory estimates are heuristic and cannot guarantee that training will fit.".to_owned(),
@@ -308,7 +349,8 @@ pub fn create_training_plan(
         warnings,
     };
     let dir = root.join("training/plans");
-    fs::create_dir_all(&dir).map_err(|e| format!("Could not initialize training plan storage: {e}"))?;
+    fs::create_dir_all(&dir)
+        .map_err(|e| format!("Could not initialize training plan storage: {e}"))?;
     let bytes = serde_json::to_vec_pretty(&plan).map_err(|e| e.to_string())?;
     write_atomic(&dir.join(format!("{id}.json")), &bytes)?;
     Ok(plan)
@@ -330,8 +372,14 @@ pub fn list_training_plans(app: AppHandle) -> Result<Vec<TrainingPlan>, String> 
         let bytes = fs::read(&path).map_err(|e| e.to_string())?;
         let plan: TrainingPlan = serde_json::from_slice(&bytes)
             .map_err(|e| format!("Training plan {} is invalid: {e}", path.display()))?;
-        if plan.schema_version != PLAN_SCHEMA || !valid_id(&plan.id) || path.file_stem().and_then(|v| v.to_str()) != Some(&plan.id) {
-            return Err(format!("Training plan {} has invalid identity or schema.", path.display()));
+        if plan.schema_version != PLAN_SCHEMA
+            || !valid_id(&plan.id)
+            || path.file_stem().and_then(|v| v.to_str()) != Some(&plan.id)
+        {
+            return Err(format!(
+                "Training plan {} has invalid identity or schema.",
+                path.display()
+            ));
         }
         plans.push(plan);
     }
@@ -385,7 +433,11 @@ mod tests {
     #[test]
     fn dataset_preflight_detects_artifact_tampering() {
         let root = std::env::temp_dir().join(format!("sia-training-dataset-{}", now()));
-        for folder in ["datasets/manifests", "datasets/imports", "datasets/prepared"] {
+        for folder in [
+            "datasets/manifests",
+            "datasets/imports",
+            "datasets/prepared",
+        ] {
             fs::create_dir_all(root.join(folder)).unwrap();
         }
         let source = br#"{"messages":[]}"#;
@@ -402,7 +454,8 @@ mod tests {
         fs::write(
             root.join("datasets/manifests/dataset-1.manifest.json"),
             serde_json::to_vec(&manifest).unwrap(),
-        ).unwrap();
+        )
+        .unwrap();
         assert!(verify_dataset(&root, "dataset-1").is_ok());
         fs::write(root.join("datasets/prepared/dataset-1.jsonl"), b"tampered").unwrap();
         assert!(verify_dataset(&root, "dataset-1").is_err());
