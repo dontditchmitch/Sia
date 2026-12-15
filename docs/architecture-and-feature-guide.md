@@ -89,7 +89,7 @@ Tauri commands:
 
 Registry writes are intended for the single-user desktop flow and are not serialized against concurrent imports. Registry recovery is not exposed as a user workflow.
 
-## Local inference and chat (0.6.0 development)
+## Local inference and chat (0.6.0)
 
 ### Runtime selection
 
