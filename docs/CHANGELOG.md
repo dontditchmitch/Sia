@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.6.0] - In development
+### Added
+- CPU-only local GGUF inference through pinned `llama-rs 0.24.0` with default features disabled.
+- Tauri model load, message generation, unload, and status commands.
+- A persistent in-process chat engine for the current app session, using runtime tokenizer and GGUF chat-template handling.
+- A responsive Chat interface for selecting an imported model, loading/unloading it, sending messages, and displaying assistant replies.
+- Blocking inference tasks run away from the UI event loop.
+### Changed
+- Bumped Cargo, frontend package, and Tauri bundle versions to 0.6.0.
+- Replaced the 0.5.0 Chat placeholder with the first local inference workflow.
+### Limitations
+- CPU backend only; GPU backends are not enabled.
+- Replies are returned as complete messages; token streaming and stop-generation controls are not implemented.
+- Chat context is held in memory for the active app session only; persistent conversation history is not implemented.
+- Initial fixed limits: 1,024-token context and 128 generated tokens per turn.
+- Only models supported by the selected inference runtime will load; a successful GGUF import does not guarantee architecture/tensor compatibility.
+- No training, dataset preparation, checkpoint workflow, remote model downloads, or packaged desktop inference smoke test is included.
+### Verification
+- Branch: `feature/0.6.0-local-inference-chat`.
+- Initial CI run **49629109456** completed with frontend syntax passing but both Windows and Ubuntu Rust jobs failing at `cargo fmt --check`; the same single formatting difference in `inference.rs` caused both failures, so Rust tests and Cargo check were skipped.
+- Corrected the formatting on this feature branch. A fresh CI run is required before the milestone can be considered validated.
+- No local Rust formatting, tests, or build result is claimed.
+- A true end-to-end inference test requires a compatible GGUF fixture/model and is not part of the existing automated workflow.
+
 ## [0.5.0] - 2026-12-15
 ### Added
 - Local GGUF model import service with format/version/header validation and bounded metadata parsing.
@@ -15,13 +39,14 @@
 - Expanded setup, run/build, data backup, validation-status, and model-parser-boundary documentation.
 ### Limitations
 - Model files are copied locally; no remote download, upload, model deletion, provenance/signature validation, or non-GGUF format support is implemented.
-- GGUF import/cataloging does not load model weights or provide inference/chat. CPU-first runtime integration and token generation are planned for 0.6.0.
+- GGUF import/cataloging does not load model weights or provide inference; the CPU-first inference integration is introduced in 0.6.0.
 - The parser validates the GGUF header and bounded metadata; it does not fully validate tensor descriptors or tensor payload integrity.
 - Registry writes are designed for the single-user desktop flow and are not serialized against concurrent import commands.
 ### Verification
-- GitHub Actions run **49626275945** is the current validation run for the latest branch head. It was still in progress at the time of this update; no pass/fail result is claimed.
-- Required checks: Windows and Ubuntu icon generation, Rust formatting, Rust unit tests, Cargo check, and frontend JavaScript syntax.
-- No local Rust formatter, test, or build result is claimed. Full packaged Tauri desktop builds and interactive runtime behavior are not covered by this CI workflow.
+- GitHub Actions run **49626275945** passed on Windows and Ubuntu: icon generation, Rust formatting, Rust unit tests, Cargo check, and frontend syntax.
+- After documentation synchronization, run **49626947141** also passed all three jobs: Ubuntu Rust checks, Windows Rust checks, and frontend syntax.
+- PR #2 was squash-merged into `main`; merge commit `5ea23ad0ad0162421e17a0e38420dae094ee43e0`.
+- Full packaged Tauri desktop builds and interactive runtime behavior were not covered by CI; no local Rust build/test result is claimed.
 
 ## [0.4.0] - 2026-12-15
 ### Added
@@ -39,7 +64,7 @@
 - No cloud synchronization, data deletion/cleanup UI, or general schema migration framework is implemented.
 - CI validated settings tests and compilation on Windows and Ubuntu. The workflow does not run a full packaged Tauri desktop build or exercise interactive runtime behavior.
 ### Verification
-- GitHub Actions run **49621574199** passed on Windows and Ubuntu: icon generation, Rust formatting, Rust unit tests, and Cargo check all succeeded. Frontend syntax validation also passed.
+- GitHub Actions run 49621574199 passed on Windows and Ubuntu: icon generation, Rust formatting, Rust unit tests, and Cargo check all succeeded. Frontend syntax validation also passed.
 
 ## [0.3.0] - 2026-12-15
 ### Added
@@ -75,6 +100,7 @@
 ### Added
 - Initial Tauri 2/Rust desktop scaffold, responsive navigation, and project documentation.
 
+[0.6.0]: https://github.com/dontditchmitch/Sia/releases/tag/v0.6.0
 [0.5.0]: https://github.com/dontditchmitch/Sia/releases/tag/v0.5.0
 [0.4.0]: https://github.com/dontditchmitch/Sia/releases/tag/v0.4.0
 [0.3.0]: https://github.com/dontditchmitch/Sia/releases/tag/v0.3.0

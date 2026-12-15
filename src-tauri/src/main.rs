@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod inference;
 mod model;
 mod resource;
 mod storage;
@@ -26,6 +27,7 @@ fn estimate_workload(
 
 fn main() {
     tauri::Builder::default()
+        .manage(inference::InferenceState::default())
         .invoke_handler(tauri::generate_handler![
             inspect_system,
             inspect_resources,
@@ -34,7 +36,11 @@ fn main() {
             storage::save_app_settings,
             storage::inspect_storage,
             model::list_models,
-            model::import_model
+            model::import_model,
+            inference::load_model,
+            inference::send_message,
+            inference::unload_model,
+            inference::get_model_status
         ])
         .run(tauri::generate_context!())
         .expect("failed to run Sia desktop application");

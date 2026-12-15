@@ -11,20 +11,21 @@ Sia is a lightweight, local-first desktop application for creating, training, ma
 ## Current architecture
 
 - **Tauri 2:** native desktop window and IPC bridge.
-- **Rust:** host inspection, resource estimates, settings persistence, and model-library services.
+- **Rust:** host inspection, resource estimates, settings persistence, GGUF model-library services, and CPU inference.
 - **Frontend:** static HTML, CSS, and JavaScript.
 - **System inventory:** `src-tauri/src/system.rs`.
 - **Resource planning:** `src-tauri/src/resource.rs`.
 - **Local settings/storage:** `src-tauri/src/storage.rs`.
-- **GGUF model library:** `src-tauri/src/model.rs`.
+- **GGUF import/registry:** `src-tauri/src/model.rs`.
+- **Inference state and commands:** `src-tauri/src/inference.rs`.
 - **Entry point/command registration:** `src-tauri/src/main.rs`.
 - **Continuous checks:** `.github/workflows/ci.yml`.
 
 ## Current navigation and implemented scope
 
-- **Chat:** introductory screen only; no model loading, prompt submission, or generation.
+- **Chat:** choose an imported model, load/unload it, submit messages, and display complete responses from local CPU inference. Conversation context remains in memory while the app is running.
 - **Training:** planned workspace; no training jobs or dataset preparation.
-- **Models:** local GGUF import, bounded metadata validation, and registry listing.
+- **Models:** local GGUF v2/v3 import, bounded header/metadata validation, and registry listing.
 - **Settings:** resource profile selection, point-in-time resource status, workload preflight estimates, persisted preferences, and local storage directory overview.
 
 ## System detection (0.2.0)
@@ -40,7 +41,7 @@ The frontend offers:
 - **Balanced:** 70% memory; 75% CPU.
 - **Performance:** 80% memory; 100% CPU.
 
-The profile's memory budget is the lower of its installed-memory fraction and 75% of currently available memory. Suggested CPU threads are derived from the logical processor count and profile fraction, with at least one thread. These are planning targets only; they are not enforced by the operating system. The app does not terminate other processes.
+The profile's memory budget is the lower of its installed-memory fraction and 75% of currently available memory. Suggested CPU threads are derived from the logical processor count and profile fraction, with at least one thread. These are planning targets only; they are not enforced by the operating system.
 
 ### Recommendation
 
@@ -52,17 +53,17 @@ The user enters model file size in GB and chooses inference or training. Current
 - Inference: 1.35 × model file size + 0.5 GiB.
 - Training/fine-tuning: 4.5 × model file size + 1 GiB.
 
-The estimate is compared with the current profile's conservative memory budget. These multipliers are disclosed approximations. They cannot account for model architecture, parameter format/quantization, tokenizer/runtime overhead, context length/KV cache, batch size, sequence length, optimizer choice, activations, fragmentation, or other applications with precision. A result marked within budget is not a guarantee. An over-budget result is a warning, not a hard block. No model workload is started by the estimator.
+The estimate is advisory and is not yet wired into a hard pre-load model gate. It cannot precisely account for architecture, quantization, context/KV cache, activations, or other applications. A result marked within budget is not a guarantee.
 
 ### Resource refresh behavior
 
-Resource status is refreshed on user request and when the profile changes. There is no background polling, dynamic adjustment, OS-level throttling, or automatic pause. The selected profile is persisted locally by the 0.4.0 settings service.
+Resource status is refreshed on user request and when the profile changes. There is no background polling, dynamic adjustment, OS-level throttling, or automatic pause. The selected profile is persisted locally.
 
 ## Local storage and settings (0.4.0)
 
 Tauri resolves the platform-specific application-data directory through its path API. `storage.rs` initializes separate `settings`, `models`, `datasets`, `conversations`, `checkpoints`, `logs`, and `backups` directories. The settings document is JSON with schema version 1 and a validated resource-profile value. The selected profile loads on startup and is saved when changed.
 
-Settings writes use a temporary file, flush it, preserve the previous settings as `settings.json.bak`, and then replace the active file. Invalid settings trigger a backup-recovery attempt; if that fails, safe defaults are returned with a warning and the original file is left untouched. The storage panel displays paths and recovery warnings. No file deletion, cleanup, cloud sync, or general schema migration framework is implemented.
+Settings writes use a temporary file, flush it, preserve the previous settings as `settings.json.bak`, and then replace the active file. Invalid settings trigger a backup-recovery attempt; if that fails, safe defaults are returned with a warning and the original file is left untouched. No file deletion, cleanup, cloud sync, or general schema migration framework is implemented.
 
 Tauri commands: `get_app_settings`, `save_app_settings(settings)`, and `inspect_storage`.
 
@@ -70,43 +71,64 @@ Tauri commands: `get_app_settings`, `save_app_settings(settings)`, and `inspect_
 
 ### Supported import format and parser boundary
 
-The initial model library accepts local files with the `.gguf` extension and GGUF format versions 2 and 3. The Rust service validates:
-- The `GGUF` magic header and supported version.
-- A non-zero tensor count within a conservative parser safety limit.
-- A bounded metadata-entry count and bounded UTF-8 metadata strings.
-- Supported metadata value types while safely skipping unneeded values and arrays.
-- A maximum recursive metadata-array nesting depth of 32.
-- A non-empty `general.architecture` metadata field.
+The importer accepts local files with the `.gguf` extension and GGUF versions 2 and 3. It validates the magic header, supported version, a non-zero tensor count within a safety limit, bounded metadata counts/strings/arrays, supported metadata types, a maximum recursive array depth of 32, and non-empty `general.architecture`.
 
-The parser reads `general.name`, `general.architecture`, `general.file_type`, and `general.parameter_count` when present and encoded in the expected supported value types. Unknown metadata is skipped rather than interpreted as executable content. Malformed/truncated metadata, unsupported versions, invalid UTF-8 strings, excessive arrays/nesting, and unexpected value types are rejected.
+It reads `general.name`, `general.architecture`, `general.file_type`, and `general.parameter_count` when available and encoded in supported value types. Malformed/truncated metadata, unsupported versions, invalid UTF-8, excessive arrays/nesting, and unexpected types are rejected.
 
-**Integrity boundary:** this implementation parses the GGUF header and metadata section only. It does not parse or verify tensor descriptors, tensor offsets, tensor payloads, or the complete file's internal consistency. A successful import is not proof that a future inference runtime can load the model.
+**Integrity boundary:** the importer parses only the GGUF header and metadata section. It does not verify tensor descriptors, tensor offsets, tensor payloads, or complete-file integrity. Successful import does not guarantee runtime compatibility.
 
 ### Import and registry flow
 
-The user supplies the full path to a local GGUF file in the Models view. The backend canonicalizes the source path, checks that it is a regular file with a GGUF extension, validates the header/metadata, then copies the source into the app-data models directory. The original file is not modified. The registry is stored at `models/registry.json` using schema version 1.
+The user supplies a full path to a local GGUF file in Models. The backend canonicalizes the source path, checks that it is a regular file with a GGUF extension, validates header/metadata, then copies the source into app-data models. The original is unchanged. Registry: `models/registry.json`, schema version 1.
 
-Each registry record includes a generated ID, display name, architecture, optional GGUF file type and parameter count, file size, copied model path, and import timestamp. The UI renders these fields using text nodes rather than interpreting model metadata as HTML. Model contents are not uploaded, executed, or loaded into memory during import.
+Each record includes generated ID, display name, architecture, optional file type and parameter count, file size, copied path, and import timestamp. Metadata is rendered as text, not HTML. Model contents are not uploaded or executed during import.
 
 Tauri commands:
-- `list_models`: read the local registry.
-- `import_model(source_path, display_name)`: validate and copy a local GGUF file, then add its metadata to the registry.
+- `list_models`
+- `import_model(source_path, display_name)`
 
-### Boundaries and recovery
+Registry writes are intended for the single-user desktop flow and are not serialized against concurrent imports. Registry recovery is not exposed as a user workflow.
 
-This milestone is a model-library/import engine, not an inference runtime. It does not load weights, tokenize prompts, generate text, download models, support GGUF v1 or non-GGUF formats, remove models, verify model provenance/signatures, or support concurrent registry writers. Registry persistence uses a temporary file and backup when replacing an existing registry, but registry recovery is not yet exposed as a user workflow. Imported model files are user data; preserve the app-data models directory when backing up or moving Sia.
+## Local inference and chat (0.6.0 development)
 
-## Chat and inference — planned (0.6.0)
+### Runtime selection
 
-Chat will load a compatible model through a CPU-first inference backend, tokenize context, generate output, allow stopping generation, and save conversations locally. Chat must not silently train or alter weights. Runtime integration must be evaluated for native build requirements, Windows/Linux compatibility, memory mapping, context/KV cache, and low-memory devices before dependency selection.
+The initial inference backend uses `llama-rs 0.24.0` with Cargo default features disabled and only its `cpu` feature enabled. This avoids compiling the C/C++ llama.cpp source and its bindgen/CMake toolchain as part of Sia's default build. The dependency is pinned exactly to 0.24.0 while compatibility and build behavior are evaluated. GPU feature flags are not enabled.
+
+The runtime provides GGUF loading, tokenizer access, architecture-specific model implementations, and a high-level chat engine. Sia delegates tokenizer and chat-template processing to the runtime rather than maintaining a second prompt-formatting implementation.
+
+### Model loading and safety
+
+The user selects a model ID already present in Sia's local registry. The backend resolves the corresponding path and canonicalizes it, then requires the resolved file to remain inside the managed app-data `models` directory. Arbitrary paths are not accepted by the inference command. Loading uses a blocking worker and creates an in-memory `ChatEngine` with a system prompt. Initial limits are 1,024 context tokens and 128 generated tokens per turn. The backend is CPU-only.
+
+### Chat generation and state
+
+The user message is validated (non-empty, at most 16 KiB) and passed to the loaded `ChatEngine` on a blocking worker. A mutex serializes access to the active chat engine. The engine maintains token context for the active app session; it is lost when Sia exits or the model is unloaded. The frontend displays complete responses; streaming token display and cancellation are not implemented.
+
+Tauri commands:
+- `load_model(model_id)`
+- `send_message(message)`
+- `unload_model()`
+- `get_model_status()`
+
+### Compatibility and low-memory limitations
+
+GGUF import support and runtime architecture support are separate. The importer may accept a file whose architecture or tensor layout the runtime cannot load. Model loading can fail for unsupported models, malformed tensor sections, or insufficient memory. File size alone is not the complete memory requirement: weights, context/KV cache, temporary activations, and other processes contribute. On 4 GB systems, users should choose very small quantized models and close other applications. The resource estimator is advisory and is not yet used as a pre-load safety gate.
+
+### Not yet implemented
+
+- GPU inference and hardware/backend detection.
+- Streaming tokens in the UI, stop/cancel controls, configurable context/token limits.
+- Persistent conversations, history list, and conversation export/import.
+- Multiple simultaneously loaded models or concurrent chat sessions.
+- Runtime model compatibility preflight against every tensor/architecture.
+- Model downloads, deletion, provenance verification, or runtime binary updater.
+
+Chat must not silently train or alter model weights.
 
 ## Training and datasets — planned
 
 Sia is intended to support training from scratch and fine-tuning compatible models. Dataset import must preserve originals, preview and validate records, and produce separate prepared data. Training should report progress/metrics and preserve recoverable checkpoints. Small datasets and low-end hardware impose real limits; training loss is not conversational quality.
-
-## Tokenizer and model runtime — planned
-
-Tokenizer/model compatibility must be validated. CPU is the baseline; GPU acceleration will be offered only when an installed runtime supports the detected device. GGUF metadata parsing does not itself establish that a model is loadable by a future runtime.
 
 ## Models, checkpoints, and data content — planned
 
@@ -122,7 +144,7 @@ Use versioned GitHub Releases, verified metadata/packages, signing, backup, user
 
 ## Build and CI workflow
 
-The supported project scripts are `npm run dev` and `npm run build`; both generate platform icons before invoking Tauri. CI runs on Windows and Ubuntu, installs Node.js 22 and stable Rust with rustfmt, generates icons, runs `cargo fmt --check`, `cargo test`, and `cargo check`, and separately runs `node --check src/main.js`. CI does not currently package the desktop app or perform interactive smoke tests. Linux CI installs the Tauri/WebKitGTK system development packages listed in `.github/workflows/ci.yml`; follow the Tauri prerequisite guide for local platform-specific setup.
+The supported project scripts are `npm run dev` and `npm run build`; both generate platform icons before invoking Tauri. CI runs on Windows and Ubuntu, installs Node.js 22 and stable Rust with rustfmt, generates icons, runs `cargo fmt --check`, `cargo test`, and `cargo check`, and separately runs `node --check src/main.js`. CI does not currently package the desktop app or perform interactive inference smoke tests. For 0.6.0, initial run **49629109456** passed frontend syntax but both platform Rust jobs stopped at formatting; the formatting issue was corrected on the feature branch and must be revalidated by a fresh run. Linux CI installs the Tauri/WebKitGTK development packages listed in `.github/workflows/ci.yml`.
 
 ## Documentation lifecycle
 
