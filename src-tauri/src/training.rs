@@ -9,6 +9,7 @@ use std::{
 };
 use tauri::{AppHandle, Manager};
 
+// Saved plan schema is independent of any future training-engine checkpoint schema.
 const PLAN_SCHEMA: u32 = 1;
 const MAX_EPOCHS: u32 = 10;
 const MAX_BATCH: u32 = 8;
