@@ -6,7 +6,8 @@
 - Persistent version-1 model registry stored in the app-data models directory.
 - Model metadata records for display name, architecture, file type, parameter count, file size, local copy path, and import timestamp.
 - Models view for importing a local GGUF file by path and reviewing the imported model library.
-- Rust tests for valid metadata parsing, malformed headers, unsupported GGUF versions, import persistence, and extension rejection.
+- Rust tests for valid metadata parsing, malformed headers, unsupported GGUF versions, excessive nested metadata arrays, import persistence, and extension rejection.
+- Maximum nesting depth for recursive GGUF metadata arrays to prevent stack-exhaustion inputs.
 ### Changed
 - Bumped application, Tauri bundle, and Rust package version to 0.5.0.
 - Updated Chat and Models navigation to reflect the implemented model-library foundation.
