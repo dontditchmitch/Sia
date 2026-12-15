@@ -11,7 +11,7 @@ Sia is a lightweight, local-first desktop application for creating, training, ma
 ## Current architecture
 
 - **Tauri 2:** native desktop window and IPC bridge.
-- **Rust:** host inspection, resource estimates, settings persistence, GGUF model-library services, and CPU inference.
+- **Rust:** host inspection, resource estimates, settings persistence, GGUF model-library services, CPU inference, dataset preparation, and training preflight.
 - **Frontend:** static HTML, CSS, and JavaScript.
 - **System inventory:** `src-tauri/src/system.rs`.
 - **Resource planning:** `src-tauri/src/resource.rs`.
@@ -26,7 +26,7 @@ Sia is a lightweight, local-first desktop application for creating, training, ma
 ## Current navigation and implemented scope
 
 - **Chat:** choose an imported model, load/unload it, submit messages, and display complete responses from local CPU inference. Versioned transcripts persist locally; runtime token context remains session-only.
-- **Datasets:** local JSON conversation preview, validation, normalization, JSONL preparation, manifests, and dataset listing. Training jobs are not implemented.
+- **Datasets:** local JSON conversation preview, validation, normalization, JSONL preparation, manifests, and dataset listing.\n- **Training:** choose verified datasets and imported models, configure a future run, run resource/checkpoint-directory preflight, and save plans. Actual training is not implemented.
 - **Models:** local GGUF v2/v3 import, bounded header/metadata validation, and registry listing.
 - **Settings:** resource profile selection, point-in-time resource status, workload preflight estimates, persisted preferences, and local storage directory overview.
 
@@ -135,7 +135,7 @@ The Datasets view accepts local JSON exports as a conversation object with messa
 
 Preview reads and validates without writing. Preparation is a separate explicit action. The unchanged source is copied to app-data datasets/imports, normalized records are emitted as one JSONL conversation per line under datasets/prepared, and a schema-version-1 manifest is written under datasets/manifests. The manifest includes source/prepared file names, sizes, FNV-1a 64-bit checksums, counts, accepted roles, ordering rules, and warnings. Dataset listing rechecks both artifact sizes and checksums and surfaces integrity warnings; manifest paths are constrained to generated filenames. FNV-1a is not cryptographic. Artifacts use temporary-file publication and the manifest is published last.
 
-This milestone prepares data only. No training or fine-tuning jobs, model-weight changes, progress metrics, or checkpoints are implemented. Chat remains separate from training.
+Dataset preparation does not start training or change model weights. The 0.8.0 Training workspace consumes only manifest-verified prepared datasets.
 
 ## Models, checkpoints, and data content — planned
 
