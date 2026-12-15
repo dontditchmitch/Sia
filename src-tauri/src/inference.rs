@@ -17,6 +17,7 @@ struct LoadedModel {
     restored_turns: u32,
     omitted_turns: u32,
     context_tokens: u32,
+    context_length: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -172,6 +173,7 @@ pub async fn load_model(
             ..Default::default()
         })
         .map_err(|error| format!("Model loading failed: {error}"))?;
+        let context_length = engine.model_config().max_seq_len as u32;
         let (system_prompt, restored_turns, omitted_turns, context_tokens) =
             build_restoration_prompt(&engine, &conversation, restore_context)?;
         let chat = ChatEngine::new(engine, Some(system_prompt));
@@ -183,6 +185,7 @@ pub async fn load_model(
             restored_turns,
             omitted_turns,
             context_tokens,
+            context_length,
         };
         *guard = Some(loaded);
         Ok(ModelStatus {
@@ -191,7 +194,7 @@ pub async fn load_model(
             model_name: Some(name),
             architecture: Some(architecture),
             backend: "CPU".to_owned(),
-            context_length: 1024,
+            context_length,
             restored_turns,
             omitted_turns,
             context_tokens,
@@ -257,7 +260,7 @@ pub fn get_model_status(state: State<'_, InferenceState>) -> Result<ModelStatus,
             model_name: Some(model.name.clone()),
             architecture: Some(model.architecture.clone()),
             backend: "CPU".to_owned(),
-            context_length: 1024,
+            context_length: model.context_length,
             restored_turns: model.restored_turns,
             omitted_turns: model.omitted_turns,
             context_tokens: model.context_tokens,
