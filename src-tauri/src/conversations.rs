@@ -87,7 +87,15 @@ fn write_atomic(path: &Path, conversation: &Conversation) -> Result<(), String> 
             .map_err(|e| format!("Could not create temporary conversation file: {e}"))?;
         file.write_all(&bytes).map_err(|e| format!("Could not write conversation: {e}"))?;
         file.sync_all().map_err(|e| format!("Could not flush conversation: {e}"))?;
-        fs::rename(&temp, path).map_err(|e| format!("Could not finalize conversation: {e}"))?;
+        let backup = path.with_extension("json.bak");
+        if path.exists() {
+            if backup.exists() { fs::remove_file(&backup).map_err(|e| format!("Could not rotate conversation backup: {e}"))?; }
+            fs::rename(path, &backup).map_err(|e| format!("Could not preserve previous conversation: {e}"))?;
+        }
+        if let Err(error) = fs::rename(&temp, path) {
+            if backup.exists() { let _ = fs::rename(&backup, path); }
+            return Err(format!("Could not finalize conversation: {error}"));
+        }
         Ok(())
     })();
     if temp.exists() { let _ = fs::remove_file(temp); }
@@ -95,7 +103,8 @@ fn write_atomic(path: &Path, conversation: &Conversation) -> Result<(), String> 
 }
 
 fn read_conversation(path: &Path) -> Result<Conversation, String> {
-    let bytes = fs::read(path).map_err(|e| format!("Could not read conversation: {e}"))?;
+    let source = if path.exists() { path.to_path_buf() } else { path.with_extension("json.bak") };
+    let bytes = fs::read(source).map_err(|e| format!("Could not read conversation or its backup: {e}"))?;
     let value: Conversation = serde_json::from_slice(&bytes)
         .map_err(|e| format!("Conversation file is invalid: {e}"))?;
     validate(&value)?;
