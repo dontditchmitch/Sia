@@ -169,3 +169,98 @@ estimateButton?.addEventListener("click", async () => {
     estimateButton.disabled = false;
   }
 });
+
+
+const modelList = document.querySelector("#model-list");
+const modelImportButton = document.querySelector("#import-model");
+const modelRefreshButton = document.querySelector("#refresh-models");
+const modelImportStatus = document.querySelector("#model-import-status");
+
+function renderModelList(models) {
+  modelList.replaceChildren();
+  if (!models.length) {
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.textContent = "No models imported yet. Import a local GGUF v2/v3 file to begin.";
+    modelList.append(empty);
+    return;
+  }
+  for (const model of models) {
+    const card = document.createElement("article");
+    card.className = "model-card";
+    const heading = document.createElement("div");
+    heading.className = "model-card-heading";
+    const name = document.createElement("h3");
+    name.textContent = model.name;
+    const badge = document.createElement("span");
+    badge.className = "model-badge";
+    badge.textContent = model.architecture;
+    heading.append(name, badge);
+    const details = document.createElement("div");
+    details.className = "model-details";
+    const values = [
+      ["File size", formatBytes(model.fileSizeBytes)],
+      ["Parameters", model.parameterCount ? model.parameterCount.toLocaleString() : "Not provided"],
+      ["GGUF file type", model.fileType === null ? "Not provided" : String(model.fileType)],
+      ["Imported", new Date(Number(model.importedAt)).toLocaleString()],
+    ];
+    for (const [label, value] of values) {
+      const row = document.createElement("div");
+      row.className = "hardware-row";
+      const key = document.createElement("span");
+      key.textContent = label;
+      const detail = document.createElement("strong");
+      detail.textContent = value;
+      row.append(key, detail);
+      details.append(row);
+    }
+    const location = document.createElement("p");
+    location.className = "muted small-note model-path";
+    location.textContent = model.path;
+    location.title = model.path;
+    card.append(heading, details, location);
+    modelList.append(card);
+  }
+}
+
+async function refreshModels() {
+  modelRefreshButton.disabled = true;
+  modelList.textContent = "Reading local model registry…";
+  try {
+    const models = await invoke("list_models");
+    renderModelList(models);
+  } catch (error) {
+    modelList.textContent = `Could not load local models: ${String(error)}`;
+  } finally {
+    modelRefreshButton.disabled = false;
+  }
+}
+
+modelRefreshButton?.addEventListener("click", refreshModels);
+
+modelImportButton?.addEventListener("click", async () => {
+  const sourcePath = document.querySelector("#model-source-path").value.trim();
+  const displayName = document.querySelector("#model-display-name").value.trim();
+  if (!sourcePath) {
+    modelImportStatus.textContent = "Enter the full path to a local .gguf file.";
+    return;
+  }
+  modelImportButton.disabled = true;
+  modelImportStatus.textContent = "Validating GGUF metadata and copying the model into local storage…";
+  try {
+    const model = await invoke("import_model", {
+      sourcePath,
+      displayName: displayName || null,
+    });
+    modelImportStatus.textContent = `Imported “${model.name}” (${formatBytes(model.fileSizeBytes)}). The source file was left unchanged.`;
+    document.querySelector("#model-source-path").value = "";
+    document.querySelector("#model-display-name").value = "";
+    await refreshModels();
+  } catch (error) {
+    modelImportStatus.textContent = `Model import failed: ${String(error)}`;
+  } finally {
+    modelImportButton.disabled = false;
+  }
+});
+
+void refreshModels();
