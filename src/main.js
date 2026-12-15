@@ -506,3 +506,161 @@ void (async () => {
   await refreshConversations();
   await refreshChatStatus();
 })();
+
+const datasetPath = document.querySelector("#dataset-source-path");
+const previewDatasetButton = document.querySelector("#preview-dataset");
+const prepareDatasetButton = document.querySelector("#prepare-dataset");
+const datasetPreview = document.querySelector("#dataset-preview");
+const datasetList = document.querySelector("#dataset-list");
+let datasetPreviewValid = false;
+let datasetPreviewPath = "";
+
+function renderDatasetList(items) {
+  datasetList.replaceChildren();
+  if (!items.length) {
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.textContent = "No prepared datasets yet. Preview a JSON conversation export to begin.";
+    datasetList.append(empty);
+    return;
+  }
+  for (const item of items) {
+    const card = document.createElement("article");
+    card.className = "model-card";
+    const heading = document.createElement("div");
+    heading.className = "model-card-heading";
+    const name = document.createElement("h3");
+    name.textContent = item.sourceName;
+    const badge = document.createElement("span");
+    badge.className = "model-badge";
+    badge.textContent = item.conversationCount + " conversations";
+    heading.append(name, badge);
+    const details = document.createElement("div");
+    details.className = "model-details";
+    for (const [label, value] of [
+      ["Training messages", item.messageCount.toLocaleString()],
+      ["Skipped messages", item.skippedMessages.toLocaleString()],
+      ["Prepared size", formatBytes(item.preparedBytes)],
+      ["Created", new Date(Number(item.createdAt)).toLocaleString()],
+    ]) {
+      const row = document.createElement("div");
+      row.className = "hardware-row";
+      const key = document.createElement("span");
+      key.textContent = label;
+      const detail = document.createElement("strong");
+      detail.textContent = value;
+      row.append(key, detail);
+      details.append(row);
+    }
+    const paths = document.createElement("p");
+    paths.className = "muted small-note model-path";
+    paths.textContent = "Prepared: " + item.preparedFile + "\nManifest: " + item.manifestFile;
+    card.append(heading, details, paths);
+    datasetList.append(card);
+  }
+}
+
+async function refreshDatasets() {
+  datasetList.textContent = "Reading prepared dataset manifests…";
+  try {
+    renderDatasetList(await invoke("list_datasets"));
+  } catch (error) {
+    datasetList.textContent = "Could not load prepared datasets: " + String(error);
+  }
+}
+
+previewDatasetButton?.addEventListener("click", async () => {
+  const sourcePath = datasetPath.value.trim();
+  datasetPreviewValid = false;
+  datasetPreviewPath = "";
+  prepareDatasetButton.disabled = true;
+  if (!sourcePath) {
+    datasetPreview.textContent = "Enter the full path to a local JSON file.";
+    return;
+  }
+  previewDatasetButton.disabled = true;
+  datasetPreview.textContent = "Reading and validating the source file…";
+  try {
+    const result = await invoke("preview_dataset", { sourcePath });
+    datasetPreview.replaceChildren();
+    const heading = document.createElement("strong");
+    heading.className = "fit-positive";
+    heading.textContent = "Dataset is valid and ready to prepare";
+    datasetPreview.append(heading);
+    for (const [label, value] of [
+      ["Source", result.sourceName],
+      ["Source size", formatBytes(result.sourceBytes)],
+      ["Conversations found", result.conversationCount.toLocaleString()],
+      ["Usable conversations", result.acceptedConversations.toLocaleString()],
+      ["Training messages", result.acceptedMessages.toLocaleString()],
+      ["Skipped messages", result.skippedMessages.toLocaleString()],
+    ]) {
+      const row = document.createElement("div");
+      row.className = "hardware-row";
+      const key = document.createElement("span");
+      key.textContent = label;
+      const detail = document.createElement("strong");
+      detail.textContent = value;
+      row.append(key, detail);
+      datasetPreview.append(row);
+    }
+    for (const warningText of result.warnings) {
+      const warning = document.createElement("p");
+      warning.className = "fit-warning small-note";
+      warning.textContent = warningText;
+      datasetPreview.append(warning);
+    }
+    datasetPreviewValid = true;
+    datasetPreviewPath = sourcePath;
+    prepareDatasetButton.disabled = false;
+  } catch (error) {
+    datasetPreview.textContent = "Dataset validation failed: " + String(error);
+  } finally {
+    previewDatasetButton.disabled = false;
+  }
+});
+
+prepareDatasetButton?.addEventListener("click", async () => {
+  const sourcePath = datasetPath.value.trim();
+  if (!datasetPreviewValid || sourcePath !== datasetPreviewPath) {
+    datasetPreview.textContent = "Preview the current source path again before preparing it.";
+    prepareDatasetButton.disabled = true;
+    return;
+  }
+  prepareDatasetButton.disabled = true;
+  previewDatasetButton.disabled = true;
+  datasetPreview.textContent = "Preserving the source and publishing prepared JSONL plus its manifest…";
+  try {
+    const result = await invoke("prepare_dataset", { sourcePath });
+    datasetPreview.replaceChildren();
+    const heading = document.createElement("strong");
+    heading.className = "fit-positive";
+    heading.textContent = "Dataset prepared successfully";
+    datasetPreview.append(heading);
+    const note = document.createElement("p");
+    note.className = "muted small-note";
+    note.textContent = result.record.conversationCount + " conversations · " + result.record.messageCount + " messages. Original source preserved. No model training occurred.";
+    datasetPreview.append(note);
+    const paths = document.createElement("p");
+    paths.className = "muted small-note model-path";
+    paths.textContent = "Prepared: " + result.record.preparedFile + "\nManifest: " + result.record.manifestFile;
+    datasetPreview.append(paths);
+    for (const warningText of result.warnings) {
+      const warning = document.createElement("p");
+      warning.className = "fit-warning small-note";
+      warning.textContent = warningText;
+      datasetPreview.append(warning);
+    }
+    datasetPreviewValid = false;
+    datasetPreviewPath = "";
+    await refreshDatasets();
+  } catch (error) {
+    datasetPreview.textContent = "Dataset preparation failed: " + String(error);
+    prepareDatasetButton.disabled = false;
+  } finally {
+    previewDatasetButton.disabled = false;
+  }
+});
+
+document.querySelector("#refresh-datasets")?.addEventListener("click", refreshDatasets);
+void refreshDatasets();
