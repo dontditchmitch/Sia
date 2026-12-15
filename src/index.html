@@ -14,31 +14,46 @@
       <nav aria-label="Main navigation">
         <button class="nav-item active" data-view="chat" aria-current="page">Chat</button>
         <button class="nav-item" data-view="training">Training <span class="soon">Soon</span></button>
-        <button class="nav-item" data-view="models">Models <span class="soon">Soon</span></button>
+        <button class="nav-item" data-view="models">Models</button>
       </nav>
       <div class="sidebar-bottom">
         <button class="nav-item" data-view="settings">Settings</button>
-        <span class="version">Sia 0.4.0 · Local storage</span>
+        <span class="version">Sia 0.5.0 · Model library</span>
       </div>
     </aside>
     <main class="main-panel">
       <header class="topbar">
         <div><p class="eyebrow">LOCAL LANGUAGE MODEL STUDIO</p><h1 id="page-title">Chat</h1></div>
-        <div class="status-pill"><span class="status-dot"></span> Foundation build</div>
+        <div class="status-pill"><span class="status-dot"></span> Local-first</div>
       </header>
       <section class="content" id="view-chat">
         <div class="welcome-card">
           <div class="welcome-icon">S</div><p class="eyebrow">WELCOME TO SIA</p>
           <h2>A small, adaptable home for your language models.</h2>
-          <p class="muted">Sia can inspect your hardware and estimate conservative resource budgets. Model loading and chat generation are not available yet.</p>
-          <div class="notice"><strong>No model loaded</strong><span>Chat becomes available after the model engine is implemented.</span></div>
+          <p class="muted">Sia 0.5.0 can import, validate, and organize local GGUF models. Loading a model for conversation and text generation is the next milestone.</p>
+          <div class="notice"><strong>Model engine foundation ready</strong><span>Open Models to import a local GGUF model into Sia's private application-data folder.</span></div>
         </div>
       </section>
       <section class="content hidden" id="view-training">
         <div class="section-card"><p class="eyebrow">TRAINING WORKSPACE</p><h2>Training is not available yet</h2><p class="muted">Dataset import, preparation, training controls, progress reporting, and checkpoint recovery are planned. Resource estimates are advisory only and do not start a workload.</p></div>
       </section>
       <section class="content hidden" id="view-models">
-        <div class="section-card"><p class="eyebrow">MODEL LIBRARY</p><h2>Your models will live here</h2><p class="muted">Model creation, import, inspection, versioning, and checkpoint management are planned.</p></div>
+        <div class="models-layout">
+          <div class="section-card model-import-card">
+            <p class="eyebrow">LOCAL MODEL LIBRARY</p><h2>Import a GGUF model</h2>
+            <p class="muted">Choose a model file already on this computer. Sia validates the GGUF header and metadata, then copies the model into local application storage. No model is uploaded.</p>
+            <label class="field-label" for="model-source-path">Full path to model file</label>
+            <input id="model-source-path" class="field-control" type="text" autocomplete="off" spellcheck="false" placeholder="C:\\Users\\you\\Models\\model.gguf" />
+            <label class="field-label" for="model-display-name">Display name (optional)</label>
+            <input id="model-display-name" class="field-control" type="text" maxlength="120" placeholder="Use the model's embedded name" />
+            <button id="import-model" class="primary-button">Import model</button>
+            <div id="model-import-status" class="resource-status" role="status">Only local GGUF v2/v3 files are supported in this milestone.</div>
+          </div>
+          <div class="section-card model-library-card">
+            <div class="model-heading"><div><p class="eyebrow">IMPORTED MODELS</p><h2>Your library</h2></div><button id="refresh-models" class="secondary-button">Refresh</button></div>
+            <div id="model-list" class="model-list" role="status">Loading local model library…</div>
+          </div>
+        </div>
       </section>
       <section class="content hidden" id="view-settings">
         <div class="settings-layout">
