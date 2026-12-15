@@ -1,17 +1,13 @@
-const buttons = document.querySelectorAll("[data-view]");
-const views = document.querySelectorAll(".content");
-const title = document.querySelector("#page-title");
-
-buttons.forEach((button) => {
-  button.addEventListener("click", () => {
-    const selected = button.dataset.view;
-    buttons.forEach((item) => {
-      const active = item === button;
-      item.classList.toggle("active", active);
-      if (active) item.setAttribute("aria-current", "page");
-      else item.removeAttribute("aria-current");
-    });
-    views.forEach((view) => view.classList.toggle("hidden", view.id !== `view-${selected}`));
-    title.textContent = selected.charAt(0).toUpperCase() + selected.slice(1);
-  });
-});
+import { invoke } from "@tauri-apps/api/core";
+const buttons=document.querySelectorAll("[data-view]"),views=document.querySelectorAll(".content"),title=document.querySelector("#page-title");
+buttons.forEach(button=>button.addEventListener("click",()=>{const selected=button.dataset.view;buttons.forEach(item=>{const active=item===button;item.classList.toggle("active",active);if(active)item.setAttribute("aria-current","page");else item.removeAttribute("aria-current")});views.forEach(view=>view.classList.toggle("hidden",view.id!==`view-${selected}`));title.textContent=selected.charAt(0).toUpperCase()+selected.slice(1)}));
+const scanButton=document.querySelector("#scan-system"),scanStatus=document.querySelector("#scan-status"),results=document.querySelector("#system-results");
+function formatBytes(bytes){if(!Number.isFinite(bytes)||bytes<0)return"Unknown";const units=["B","KB","GB","TB"];let value=bytes,unit=0;while(value>=1024&&unit<units.length-1){value/=1024;unit++}return `${value.toFixed(unit===0?0:1)} ${units[unit]}`}
+function row(label,value){const el=document.createElement("div");el.className="hardware-row";const name=document.createElement("span");name.textContent=label;const detail=document.createElement("strong");detail.textContent=value??"Unknown";el.append(name,detail);return el}
+function renderSystem(s){results.replaceChildren();const eyebrow=document.createElement("p");eyebrow.className="eyebrow";eyebrow.textContent="DETECTED HARDWARE";const heading=document.createElement("h2");heading.textContent="System information";results.append(eyebrow,heading);
+const group=label=>{const el=document.createElement("div");el.className="hardware-group";const h=document.createElement("h3");h.textContent=label;el.append(h);results.append(el);return el};
+const cpu=group("Processor");cpu.append(row("CPU",s.cpuName),row("Vendor",s.cpuVendor),row("Architecture",s.architecture),row("Logical processors",String(s.logicalProcessors)),row("Physical cores",s.physicalCores==null?"Unknown":String(s.physicalCores)));const f=s.cpuFeatures??{};cpu.append(row("CPU acceleration",[{k:"sse2",n:"SSE2"},{k:"avx",n:"AVX"},{k:"avx2",n:"AVX2"},{k:"avx512f",n:"AVX-512"},{k:"neon",n:"NEON"}].filter(x=>f[x.k]===true).map(x=>x.n).join(", ")||"No supported feature detected"));
+const mem=group("System memory");mem.append(row("Installed / total",formatBytes(s.totalMemoryBytes)),row("Available now",formatBytes(s.availableMemoryBytes)),row("In use",formatBytes(s.usedMemoryBytes)));
+const platform=group("Platform");platform.append(row("Operating system",s.operatingSystem),row("OS version",s.osVersion||"Unknown"),row("Kernel",s.kernelVersion||"Unknown"),row("GPU","Not inspected in this release"));const note=document.createElement("p");note.className="muted small-note";note.textContent=s.gpuNote;platform.append(note);
+const disks=group("Storage volumes");if(!s.disks?.length)disks.append(row("Volumes","No volumes reported"));else s.disks.forEach(d=>disks.append(row(d.mountPoint||d.name||"Volume",`${formatBytes(d.availableBytes)} available of ${formatBytes(d.totalBytes)}`)))}
+scanButton?.addEventListener("click",async()=>{scanButton.disabled=true;scanStatus.textContent="Scanning system hardware…";try{renderSystem(await invoke("inspect_system"));scanStatus.textContent="Scan complete. Values are a point-in-time snapshot."}catch(error){scanStatus.textContent=`System scan failed: ${String(error)}`}finally{scanButton.disabled=false}});
