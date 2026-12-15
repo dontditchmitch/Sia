@@ -2,23 +2,43 @@
 
 Sia is a lightweight, local-first desktop application for creating, training, managing, and chatting with small language models.
 
-## Current status — 0.5.0
+## Current status — 0.6.0 development
 
-Implemented: Tauri 2/Rust desktop shell; on-demand OS/CPU/memory/storage inventory; selectable Efficiency, Balanced, and Performance resource-planning profiles; conservative memory budgets; CPU-thread recommendations; inference/training preflight estimates; persistent local resource-profile settings; initialized OS-specific application-data folders; and a local GGUF model library with import validation, metadata inspection, and a persistent model registry.
+Implemented foundations: Tauri 2/Rust desktop shell; on-demand OS/CPU/memory/storage inventory; Efficiency, Balanced, and Performance resource-planning profiles; advisory memory and CPU estimates; persistent local settings; OS-specific app-data folders; local GGUF v2/v3 import and metadata registry.
 
-Not yet implemented: model weight loading or inference, chat generation, tokenizer/runtime integration, GPU enumeration/backend validation, enforced OS-level resource limits, automatic background pressure monitoring, dataset preparation/training, checkpoints, and signed release updater.
+Implemented on the 0.6.0 development branch: CPU-only GGUF inference integration through the pure-Rust `llama-rs` runtime; local model loading from Sia's managed model library; an in-memory chat session with model chat-template/tokenizer handling; message generation on a blocking worker so inference does not run on the UI thread; load/unload/status commands; and a chat interface.
+
+Not yet complete: streaming token display, persistent conversations, cancellation/stop-generation controls, multiple simultaneous loaded models, GPU acceleration, dataset preparation/training, checkpoint workflows, model downloads, signed updater, and full packaged desktop runtime verification. 0.6.0 is still under development and has not been merged.
 
 ## Model library (0.5.0)
 
 Open **Models** and enter the full path to a local `.gguf` file. Sia accepts GGUF version 2 and 3 files, validates the magic header, supported version, bounded header/metadata fields, and required model architecture metadata, then copies the model into the operating-system application-data directory. The original source file is left unchanged.
 
-The registry records the display name, architecture, file type and parameter count when available, file size, local copy path, and import timestamp. This is bounded header/metadata validation—not a complete integrity check of tensor descriptors or tensor payloads. Model files are not uploaded, executed, or loaded into memory during import. GGUF v1 and non-GGUF formats are not supported. Importing/cataloging a model does not mean it is ready to run; actual weight loading, tokenizer/runtime integration, and text generation are planned for 0.6.0.
+The registry records the display name, architecture, file type and parameter count when available, file size, local copy path, and import timestamp. This is bounded header/metadata validation—not a complete integrity check of tensor descriptors or tensor payloads. GGUF v1 and non-GGUF formats are not supported by the importer.
+
+## Local chat and inference (0.6.0 development)
+
+1. Import a compatible GGUF model from **Models**.
+2. Open **Chat**, select the imported model, and choose **Load model**.
+3. Wait for the local model to load, then send a message.
+4. Choose **Unload** when finished to release model resources.
+
+The runtime is configured CPU-only; no GPU backend is compiled or selected. Model loading and generation run in background blocking workers. The current chat engine maintains conversation context only for the active app session; reloading Sia clears it. Replies are currently returned as complete messages rather than streamed token-by-token. The context is capped at 1,024 tokens and generation at 128 tokens per turn in this initial integration. These are conservative initial limits, not configurable settings yet.
+
+A successful import does not guarantee that every GGUF architecture or model variant is supported by the inference runtime. The importer accepts GGUF v2/v3 headers, while actual loadability depends on the runtime's architecture and tensor support. Model compatibility should be tested on the target model before relying on it.
+
+### Low-memory guidance
+
+A 4 GB computer should use a very small quantized model and close other memory-heavy applications before loading it. A model's file size is not its complete runtime memory requirement: context/KV cache, temporary activations, operating system use, and other applications add overhead. Sia's existing workload estimator is advisory and is not yet connected to a hard pre-load memory gate. Loading an oversized model can fail or cause system memory pressure.
 
 ## Technology
 
 - Tauri 2, Rust, HTML/CSS/JavaScript
-- sysinfo 0.33.1 for cross-platform system inventory and memory readings
+- `sysinfo 0.33.1` for cross-platform system inventory and memory readings
+- `llama-rs 0.24.0` with default features disabled and CPU feature enabled for GGUF inference
 - serde and serde_json for Tauri command serialization and local metadata
+
+The selected runtime is a pure-Rust CPU inference implementation, avoiding a required C/C++/CMake llama.cpp build toolchain. GPU features are deliberately not enabled in this milestone. The runtime's API and supported model architectures may change between crate releases; Sia pins the dependency to 0.24.0 pending a deliberate compatibility review.
 
 ## Prerequisites
 
@@ -50,17 +70,19 @@ To regenerate icons independently, run `npm run icons`. Generated platform icon 
 
 Sia stores settings and user data beneath the OS-specific Tauri application-data directory, not beside the executable. Settings use a versioned JSON schema and are saved when the resource profile changes. Before replacing settings, Sia preserves a `settings.json.bak` copy. If settings are invalid, Sia attempts backup recovery; otherwise it uses safe defaults while preserving the original file and displaying a warning.
 
-Storage folders are initialized for settings, models, datasets, conversations, checkpoints, logs, and backups. Imported GGUF model files are copied into the local models folder; model metadata is stored in `models/registry.json` using schema version 1. Cloud synchronization and destructive cleanup are not implemented. Back up the app-data directory to preserve settings and imported models.
+Storage folders are initialized for settings, models, datasets, conversations, checkpoints, logs, and backups. Imported GGUF model files are copied into the local models folder; model metadata is stored in `models/registry.json` using schema version 1. Active chat context is currently in memory only and is not written to the conversations folder. Cloud synchronization and destructive cleanup are not implemented. Back up the app-data directory to preserve settings and imported models.
 
 ## Resource manager
 
-Open **Settings** to choose a resource profile and refresh current system memory information. Efficiency, Balanced, and Performance adjust planning targets and suggested CPU thread counts; they do not impose operating-system limits. The workload estimator accepts a model file size and provides rough inference or training memory estimates against a conservative budget. It is an early preflight aid only and does not start a workload.
+Open **Settings** to choose a resource profile and refresh current system memory information. Efficiency, Balanced, and Performance adjust planning targets and suggested CPU thread counts; they do not impose operating-system limits. The workload estimator accepts a model file size and provides rough inference or training memory estimates against a conservative budget. It is an early preflight aid only and does not start a workload or prevent an unsafe model load.
 
-Resource estimates are advisory approximations. They do not guarantee that a model fits. Actual usage depends on model architecture, quantization, context length, batch size, optimizer, runtime, and other applications. GPU capability remains unknown because GPU inspection is not implemented.
+Resource estimates are advisory approximations. They do not guarantee that a model fits. Actual usage depends on model architecture, quantization, context length, batch size, runtime, and other applications. GPU capability remains unknown because GPU inspection is not implemented.
 
 ## Validation status
 
-The 0.5.0 branch's GitHub Actions run **49626275945** is the required validation path for Rust formatting, unit tests, Cargo check, icon generation, and frontend syntax. At the time of this documentation update, the run is still in progress; no passing result is claimed. The CI workflow does not create a packaged desktop installer or exercise interactive runtime behavior. No local Rust test/build result is claimed.
+The 0.5.0 PR was merged into `main` with merge commit `5ea23ad0ad0162421e17a0e38420dae094ee43e0`. GitHub Actions run **49626947141** passed on Windows and Ubuntu, including icon generation, Rust formatting, Rust tests, Cargo check, and frontend syntax. This does not cover packaged installer creation or interactive desktop inference.
+
+The 0.6.0 development branch is not yet validated. No local Rust formatter, test, or build result is claimed. The first CI run must verify the new runtime dependency and Tauri integration on both Windows and Ubuntu. An actual model-load/chat smoke test requires a compatible GGUF fixture/model and is not part of the current CI workflow.
 
 ## Documentation
 
@@ -70,7 +92,6 @@ The 0.5.0 branch's GitHub Actions run **49626275945** is the required validation
 - [0.3.0 adaptive resource management update dump](docs/update-dumps/v0.3.0-adaptive-resource-management.md)
 - [0.4.0 local storage and settings update dump](docs/update-dumps/v0.4.0-local-storage-and-settings.md)
 - [0.5.0 initial model engine update dump](docs/update-dumps/v0.5.0-initial-model-engine.md)
-
-The public GitHub repository is the source of truth. Client updates will use verified, versioned GitHub Releases—not arbitrary code from the moving main branch.
+- [0.6.0 local inference and chat update dump](docs/update-dumps/v0.6.0-local-inference-chat.md)
 
 No license has been selected yet. Public visibility does not itself grant reuse rights.
