@@ -8,5 +8,5 @@
     "windows": [{ "title": "Sia", "width": 1120, "height": 760, "minWidth": 680, "minHeight": 520, "resizable": true }],
     "security": { "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'" }
   },
-  "bundle": { "active": true, "targets": "all" }
+  "bundle": { "active": true, "targets": "all", "icon": [] }
 }
