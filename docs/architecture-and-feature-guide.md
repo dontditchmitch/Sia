@@ -89,7 +89,7 @@ Tauri commands:
 
 Registry writes are intended for the single-user desktop flow and are not serialized against concurrent imports. Registry recovery is not exposed as a user workflow.
 
-## Local inference and chat (0.6.0)
+## Local inference and chat (0.6.0–0.6.1)
 
 ### Runtime selection
 
@@ -103,13 +103,14 @@ The user selects a model ID already present in Sia's local registry. The backend
 
 ### Chat generation and state
 
-The user message is validated (non-empty, at most 16 KiB) and passed to the loaded `ChatEngine` on a blocking worker. A mutex serializes access to the active chat engine. The engine maintains token context for the active app session; it is lost when Sia exits or the model is unloaded. The frontend displays complete responses; streaming token display and cancellation are not implemented.
+The user message is validated (non-empty, at most 16 KiB) and passed to the loaded `ChatEngine` on a blocking worker. A mutex serializes access to the active chat engine. The engine maintains token context for the active app session; it is lost when Sia exits or the model is unloaded. In 0.6.1, transcripts are persisted separately as version-1 JSON documents under app-data `conversations/`, with model identity and ordered user/assistant turns. Selecting a saved transcript displays its history and unloads any active model to avoid mixing sessions. Loading a model starts a fresh runtime context; saved turns are not replayed into the model. The frontend displays complete responses; streaming token display and cancellation are not implemented.
 
 Tauri commands:
 - `load_model(model_id)`
 - `send_message(message)`
 - `unload_model()`
 - `get_model_status()`
+- `create_conversation(model_id, model_name)`, `list_conversations()`, and `get_conversation(conversation_id)`
 
 ### Compatibility and low-memory limitations
 
@@ -119,7 +120,7 @@ GGUF import support and runtime architecture support are separate. The importer 
 
 - GPU inference and hardware/backend detection.
 - Streaming tokens in the UI, stop/cancel controls, configurable context/token limits.
-- Persistent conversations, history list, and conversation export/import.
+- Conversation export/import and replaying saved turns into a runtime context.
 - Multiple simultaneously loaded models or concurrent chat sessions.
 - Runtime model compatibility preflight against every tensor/architecture.
 - Model downloads, deletion, provenance verification, or runtime binary updater.
