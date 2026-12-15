@@ -1,6 +1,6 @@
 [package]
 name = "sia"
-version = "0.1.0"
+version = "0.2.0"
 description = "Sia — a lightweight local-first language model studio"
 authors = ["Sia contributors"]
 edition = "2021"
@@ -9,4 +9,6 @@ edition = "2021"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
+sysinfo = "0.33.1"
 tauri = { version = "2", features = [] }
