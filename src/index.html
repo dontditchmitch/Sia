@@ -1,1 +1,73 @@
-<!doctype html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/><meta name="theme-color" content="#111827"/><title>Sia</title><link rel="stylesheet" href="./styles.css"/></head><body><div class="app-shell"><aside class="sidebar"><div class="brand"><span class="brand-mark">S</span><span>Sia</span></div><nav aria-label="Main navigation"><button class="nav-item active" data-view="chat" aria-current="page">Chat</button><button class="nav-item" data-view="training">Training <span class="soon">Soon</span></button><button class="nav-item" data-view="models">Models <span class="soon">Soon</span></button></nav><div class="sidebar-bottom"><button class="nav-item" data-view="settings">Settings</button><span class="version">Sia 0.2.0 · Hardware detection</span></div></aside><main class="main-panel"><header class="topbar"><div><p class="eyebrow">LOCAL LANGUAGE MODEL STUDIO</p><h1 id="page-title">Chat</h1></div><div class="status-pill"><span class="status-dot"></span> Foundation build</div></header><section class="content" id="view-chat"><div class="welcome-card"><div class="welcome-icon">S</div><p class="eyebrow">WELCOME TO SIA</p><h2>A small, adaptable home for your language models.</h2><p class="muted">Sia can now inspect basic host hardware. Model loading and chat generation will arrive in a later milestone.</p><div class="notice"><strong>No model loaded</strong><span>Chat becomes available after the model engine is implemented.</span></div></div></section><section class="content hidden" id="view-training"><div class="section-card"><p class="eyebrow">TRAINING WORKSPACE</p><h2>Training is not available yet</h2><p class="muted">Dataset import, preparation, training controls, progress reporting, and checkpoint recovery will be introduced in future updates.</p></div></section><section class="content hidden" id="view-models"><div class="section-card"><p class="eyebrow">MODEL LIBRARY</p><h2>Your models will live here</h2><p class="muted">Model creation, import, inspection, versioning, and checkpoint management are planned.</p></div></section><section class="content hidden" id="view-settings"><div class="settings-layout"><div class="section-card"><p class="eyebrow">SYSTEM PROFILE</p><h2>Understand this computer</h2><p class="muted">Scan your hardware to see what Sia can reliably detect. This inventory is not a promise that a model or training workload will fit.</p><button id="scan-system" class="primary-button">Scan this computer</button><p id="scan-status" class="scan-status" role="status">System scan has not been run in this session.</p></div><div id="system-results" class="section-card results-card" aria-live="polite"><p class="eyebrow">DETECTED HARDWARE</p><h2>System information</h2><p class="muted">Run a scan to populate this report. Unknown capabilities will remain marked as unknown.</p></div></div></section></main></div><script type="module" src="./main.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#111827" />
+  <title>Sia</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark">S</span><span>Sia</span></div>
+      <nav aria-label="Main navigation">
+        <button class="nav-item active" data-view="chat" aria-current="page">Chat</button>
+        <button class="nav-item" data-view="training">Training <span class="soon">Soon</span></button>
+        <button class="nav-item" data-view="models">Models <span class="soon">Soon</span></button>
+      </nav>
+      <div class="sidebar-bottom">
+        <button class="nav-item" data-view="settings">Settings</button>
+        <span class="version">Sia 0.3.0 · Resource manager</span>
+      </div>
+    </aside>
+    <main class="main-panel">
+      <header class="topbar">
+        <div><p class="eyebrow">LOCAL LANGUAGE MODEL STUDIO</p><h1 id="page-title">Chat</h1></div>
+        <div class="status-pill"><span class="status-dot"></span> Foundation build</div>
+      </header>
+      <section class="content" id="view-chat">
+        <div class="welcome-card">
+          <div class="welcome-icon">S</div><p class="eyebrow">WELCOME TO SIA</p>
+          <h2>A small, adaptable home for your language models.</h2>
+          <p class="muted">Sia can inspect your hardware and estimate conservative resource budgets. Model loading and chat generation are not available yet.</p>
+          <div class="notice"><strong>No model loaded</strong><span>Chat becomes available after the model engine is implemented.</span></div>
+        </div>
+      </section>
+      <section class="content hidden" id="view-training">
+        <div class="section-card"><p class="eyebrow">TRAINING WORKSPACE</p><h2>Training is not available yet</h2><p class="muted">Dataset import, preparation, training controls, progress reporting, and checkpoint recovery are planned. Resource estimates are advisory only and do not start a workload.</p></div>
+      </section>
+      <section class="content hidden" id="view-models">
+        <div class="section-card"><p class="eyebrow">MODEL LIBRARY</p><h2>Your models will live here</h2><p class="muted">Model creation, import, inspection, versioning, and checkpoint management are planned.</p></div>
+      </section>
+      <section class="content hidden" id="view-settings">
+        <div class="settings-layout">
+          <div class="section-card">
+            <p class="eyebrow">RESOURCE MANAGEMENT</p><h2>Choose how Sia should use this computer</h2>
+            <p class="muted">Profiles set conservative planning targets. They do not enforce operating-system CPU or memory limits.</p>
+            <label class="field-label" for="resource-profile">Performance profile</label>
+            <select id="resource-profile" class="field-control">
+              <option value="efficiency">Efficiency — lower resource use</option>
+              <option value="balanced" selected>Balanced — recommended default</option>
+              <option value="performance">Performance — higher resource allowance</option>
+            </select>
+            <button id="refresh-resources" class="primary-button">Refresh resource status</button>
+            <div id="resource-status" class="resource-status" role="status">Resource status has not been refreshed.</div>
+          </div>
+          <div class="section-card">
+            <p class="eyebrow">WORKLOAD PREFLIGHT</p><h2>Estimate memory needs</h2>
+            <p class="muted">Enter the model file size. These rough estimates are not guarantees and cannot replace runtime-specific profiling.</p>
+            <label class="field-label" for="workload-type">Workload</label>
+            <select id="workload-type" class="field-control"><option value="inference">Inference / chat</option><option value="training">Training / fine-tuning</option></select>
+            <label class="field-label" for="model-size">Model file size (GB)</label>
+            <input id="model-size" class="field-control" type="number" min="0.01" max="4096" step="0.01" value="1" />
+            <button id="estimate-workload" class="primary-button">Estimate workload</button>
+            <div id="estimate-result" class="resource-status" role="status">No estimate has been run.</div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
