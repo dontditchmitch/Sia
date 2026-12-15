@@ -1,0 +1,381 @@
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
+};
+use tauri::{AppHandle, Manager};
+
+const PLAN_SCHEMA: u32 = 1;
+const MAX_EPOCHS: u32 = 10;
+const MAX_BATCH: u32 = 8;
+const MAX_SEQUENCE: u32 = 2048;
+static NEXT: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrainingConfig {
+    pub dataset_id: String,
+    pub model_id: String,
+    pub epochs: u32,
+    pub batch_size: u32,
+    pub sequence_length: u32,
+    pub learning_rate: f64,
+    pub checkpoint_every_steps: u32,
+}
+
+impl TrainingConfig {
+    fn validate(&self) -> Result<(), String> {
+        if !valid_id(&self.dataset_id) || !valid_id(&self.model_id) {
+            return Err("Choose a valid dataset and imported model.".into());
+        }
+        if !(1..=MAX_EPOCHS).contains(&self.epochs) {
+            return Err("Epochs must be between 1 and 10 in this planning milestone.".into());
+        }
+        if !(1..=MAX_BATCH).contains(&self.batch_size) {
+            return Err("Batch size must be between 1 and 8.".into());
+        }
+        if !(128..=MAX_SEQUENCE).contains(&self.sequence_length)
+            || !self.sequence_length.is_power_of_two()
+        {
+            return Err("Sequence length must be a power of two between 128 and 2048.".into());
+        }
+        if !self.learning_rate.is_finite()
+            || !(0.000001..=0.01).contains(&self.learning_rate)
+        {
+            return Err("Learning rate must be between 0.000001 and 0.01.".into());
+        }
+        if !(1..=100_000).contains(&self.checkpoint_every_steps) {
+            return Err("Checkpoint interval must be between 1 and 100,000 steps.".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrainingPlan {
+    pub schema_version: u32,
+    pub id: String,
+    pub created_at: u64,
+    pub status: String,
+    pub dataset_id: String,
+    pub dataset_name: String,
+    pub dataset_conversations: u64,
+    pub dataset_messages: u64,
+    pub model_id: String,
+    pub model_name: String,
+    pub model_architecture: String,
+    pub model_bytes: u64,
+    pub config: TrainingConfig,
+    pub estimated_memory_bytes: u64,
+    pub safe_memory_budget_bytes: u64,
+    pub available_memory_bytes: u64,
+    pub likely_to_fit: bool,
+    pub checkpoint_directory: String,
+    pub checkpoint_retention: u32,
+    pub checkpoint_strategy: String,
+    pub execution_started: bool,
+    pub progress_percent: u8,
+    pub progress_stage: String,
+    pub completed_preflight_steps: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ModelRegistry {
+    schema_version: u32,
+    models: Vec<ModelRecord>,
+}
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ModelRecord {
+    id: String,
+    name: String,
+    architecture: String,
+    file_size_bytes: u64,
+    path: String,
+}
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DatasetManifest {
+    manifest_schema_version: u32,
+    dataset_id: String,
+    source: Artifact,
+    prepared: Artifact,
+    counts: DatasetCounts,
+}
+#[derive(Debug, Deserialize)]
+struct Artifact {
+    file_name: String,
+    byte_length: u64,
+    hash: String,
+}
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DatasetCounts {
+    prepared_conversations: u64,
+    prepared_messages: u64,
+}
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 100
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+fn app_root(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_data_dir()
+        .map_err(|e| format!("Could not resolve Sia application-data directory: {e}"))
+}
+fn checksum(bytes: &[u8]) -> String {
+    let mut hash = 0xcbf29ce484222325_u64;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{hash:016x}")
+}
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let parent = path.parent().ok_or("Training plan path has no parent.")?;
+    fs::create_dir_all(parent).map_err(|e| format!("Could not create training directory: {e}"))?;
+    let temp = parent.join(format!(
+        ".training-{}-{}.tmp",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let result = (|| {
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)
+            .map_err(|e| format!("Could not create temporary training plan: {e}"))?;
+        file.write_all(bytes).map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+        fs::rename(&temp, path).map_err(|e| format!("Could not publish training plan: {e}"))?;
+        Ok(())
+    })();
+    if temp.exists() {
+        let _ = fs::remove_file(temp);
+    }
+    result
+}
+fn verify_dataset(root: &Path, id: &str) -> Result<(String, u64, u64), String> {
+    let manifest_path = root.join("datasets/manifests").join(format!("{id}.manifest.json"));
+    let bytes = fs::read(&manifest_path).map_err(|e| format!("Could not read selected dataset manifest: {e}"))?;
+    let manifest: DatasetManifest = serde_json::from_slice(&bytes)
+        .map_err(|e| format!("Selected dataset manifest is invalid: {e}"))?;
+    if manifest.manifest_schema_version != 1 || manifest.dataset_id != id {
+        return Err("Selected dataset manifest has an unsupported schema or mismatched ID.".into());
+    }
+    if manifest.source.file_name.is_empty() || manifest.source.file_name.contains(['/', '\\']) {
+        return Err("Selected dataset source filename is invalid.".into());
+    }
+    if manifest.prepared.file_name != format!("{id}.jsonl") {
+        return Err("Selected dataset prepared filename is invalid.".into());
+    }
+    let source_path = root.join("datasets/imports").join(format!("{id}.json"));
+    let prepared_path = root.join("datasets/prepared").join(&manifest.prepared.file_name);
+    let source = fs::read(source_path).map_err(|e| format!("Selected dataset source is missing: {e}"))?;
+    let prepared = fs::read(prepared_path).map_err(|e| format!("Selected prepared dataset is missing: {e}"))?;
+    if source.len() as u64 != manifest.source.byte_length || checksum(&source) != manifest.source.hash {
+        return Err("Selected dataset source failed its manifest integrity check.".into());
+    }
+    if prepared.len() as u64 != manifest.prepared.byte_length || checksum(&prepared) != manifest.prepared.hash {
+        return Err("Selected prepared dataset failed its manifest integrity check.".into());
+    }
+    if manifest.counts.prepared_conversations == 0 || manifest.counts.prepared_messages < 2 {
+        return Err("Selected dataset contains no usable training conversations.".into());
+    }
+    Ok((manifest.source.file_name, manifest.counts.prepared_conversations, manifest.counts.prepared_messages))
+}
+fn verify_model(root: &Path, id: &str) -> Result<ModelRecord, String> {
+    let registry_path = root.join("models/registry.json");
+    let bytes = fs::read(registry_path).map_err(|e| format!("Could not read local model registry: {e}"))?;
+    let registry: ModelRegistry = serde_json::from_slice(&bytes)
+        .map_err(|e| format!("Local model registry is invalid: {e}"))?;
+    if registry.schema_version != 1 {
+        return Err("Unsupported model registry schema.".into());
+    }
+    let model = registry.models.into_iter().find(|model| model.id == id)
+        .ok_or("Selected model is not in the local model library.")?;
+    let models_dir = root.join("models").canonicalize()
+        .map_err(|e| format!("Could not resolve managed models directory: {e}"))?;
+    let model_path = Path::new(&model.path).canonicalize()
+        .map_err(|e| format!("Selected model file is missing: {e}"))?;
+    if !model_path.starts_with(&models_dir) || !model_path.is_file() {
+        return Err("Selected model path is outside Sia's managed model directory.".into());
+    }
+    let actual_size = fs::metadata(&model_path).map_err(|e| e.to_string())?.len();
+    if actual_size != model.file_size_bytes {
+        return Err("Selected model file size no longer matches its registry entry.".into());
+    }
+    Ok(model)
+}
+fn checkpoint_probe(root: &Path) -> Result<PathBuf, String> {
+    let dir = root.join("checkpoints");
+    fs::create_dir_all(&dir).map_err(|e| format!("Could not initialize checkpoint directory: {e}"))?;
+    let probe = dir.join(format!(".sia-checkpoint-probe-{}-{}.tmp", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let result = (|| {
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&probe)
+            .map_err(|e| format!("Checkpoint directory is not writable: {e}"))?;
+        file.write_all(b"Sia checkpoint preflight probe").map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+        Ok(())
+    })();
+    let _ = fs::remove_file(&probe);
+    result?;
+    Ok(dir)
+}
+fn estimate_memory(model_bytes: u64, batch: u32, sequence: u32) -> u64 {
+    let model_gib = model_bytes as f64 / 1024_f64.powi(3);
+    let base = model_gib * 4.5 + 1.0;
+    let batch_factor = (batch as f64).sqrt();
+    let sequence_factor = (sequence as f64 / 512.0).sqrt();
+    ((base * batch_factor * sequence_factor) * 1024_f64.powi(3)) as u64
+}
+
+#[tauri::command]
+pub fn create_training_plan(
+    app: AppHandle,
+    profile: String,
+    config: TrainingConfig,
+) -> Result<TrainingPlan, String> {
+    config.validate()?;
+    let root = app_root(&app)?;
+    let (dataset_name, conversations, messages) = verify_dataset(&root, &config.dataset_id)?;
+    let model = verify_model(&root, &config.model_id)?;
+    let resource = crate::resource::inspect(&profile);
+    let estimated = estimate_memory(model.file_size_bytes, config.batch_size, config.sequence_length);
+    let fits = estimated <= resource.safe_memory_budget_bytes;
+    let checkpoint_dir = checkpoint_probe(&root)?;
+    let id = format!("plan-{}-{}-{}", now(), std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+    let mut warnings = vec![
+        "This is a saved preflight plan only. No training process has been started.".to_owned(),
+        "Memory estimates are heuristic and cannot guarantee that training will fit.".to_owned(),
+        "The current CPU inference engine does not implement training or fine-tuning.".to_owned(),
+    ];
+    if !fits {
+        warnings.push("Estimated memory exceeds the current profile budget. Reduce model size, batch size, or sequence length before a future training attempt.".to_owned());
+    }
+    let completed_preflight_steps = vec![
+        "Dataset manifest, source, and prepared artifact integrity verified".to_owned(),
+        "Imported model registry entry and managed model file verified".to_owned(),
+        "Resource budget inspected".to_owned(),
+        "Checkpoint directory write probe completed".to_owned(),
+    ];
+    let plan = TrainingPlan {
+        schema_version: PLAN_SCHEMA,
+        id: id.clone(),
+        created_at: now(),
+        status: if fits { "ready_for_future_training" } else { "blocked_by_resource_estimate" }.to_owned(),
+        dataset_id: config.dataset_id.clone(),
+        dataset_name,
+        dataset_conversations: conversations,
+        dataset_messages: messages,
+        model_id: model.id,
+        model_name: model.name,
+        model_architecture: model.architecture,
+        model_bytes: model.file_size_bytes,
+        config,
+        estimated_memory_bytes: estimated,
+        safe_memory_budget_bytes: resource.safe_memory_budget_bytes,
+        available_memory_bytes: resource.available_memory_bytes,
+        likely_to_fit: fits,
+        checkpoint_directory: checkpoint_dir.to_string_lossy().into_owned(),
+        checkpoint_retention: 2,
+        checkpoint_strategy: "Future implementation requirement: write each checkpoint to a unique temporary file, flush and sync, atomically publish a manifest, retain the previous valid checkpoint, and never delete user checkpoints during preflight.".to_owned(),
+        execution_started: false,
+        progress_percent: 0,
+        progress_stage: "Preflight complete; training execution is not implemented".to_owned(),
+        completed_preflight_steps,
+        warnings,
+    };
+    let dir = root.join("training/plans");
+    fs::create_dir_all(&dir).map_err(|e| format!("Could not initialize training plan storage: {e}"))?;
+    let bytes = serde_json::to_vec_pretty(&plan).map_err(|e| e.to_string())?;
+    write_atomic(&dir.join(format!("{id}.json")), &bytes)?;
+    Ok(plan)
+}
+
+#[tauri::command]
+pub fn list_training_plans(app: AppHandle) -> Result<Vec<TrainingPlan>, String> {
+    let root = app_root(&app)?;
+    let dir = root.join("training/plans");
+    if !dir.exists() {
+        return Ok(Vec::new());
+    }
+    let mut plans = Vec::new();
+    for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
+        let path = entry.map_err(|e| e.to_string())?.path();
+        if path.extension().and_then(|value| value.to_str()) != Some("json") {
+            continue;
+        }
+        let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+        let plan: TrainingPlan = serde_json::from_slice(&bytes)
+            .map_err(|e| format!("Training plan {} is invalid: {e}", path.display()))?;
+        if plan.schema_version != PLAN_SCHEMA || !valid_id(&plan.id) || path.file_stem().and_then(|v| v.to_str()) != Some(&plan.id) {
+            return Err(format!("Training plan {} has invalid identity or schema.", path.display()));
+        }
+        plans.push(plan);
+    }
+    plans.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    Ok(plans)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_training_configuration_bounds() {
+        let config = TrainingConfig {
+            dataset_id: "dataset-1".into(),
+            model_id: "model-1".into(),
+            epochs: 2,
+            batch_size: 1,
+            sequence_length: 512,
+            learning_rate: 0.0002,
+            checkpoint_every_steps: 100,
+        };
+        assert!(config.validate().is_ok());
+        let mut bad = config.clone();
+        bad.sequence_length = 300;
+        assert!(bad.validate().is_err());
+        let mut bad = config.clone();
+        bad.learning_rate = f64::NAN;
+        assert!(bad.validate().is_err());
+        let mut bad = config;
+        bad.epochs = 11;
+        assert!(bad.validate().is_err());
+    }
+
+    #[test]
+    fn memory_estimate_grows_with_batch_and_sequence() {
+        let base = estimate_memory(512 * 1024 * 1024, 1, 512);
+        assert!(estimate_memory(512 * 1024 * 1024, 2, 512) > base);
+        assert!(estimate_memory(512 * 1024 * 1024, 1, 1024) > base);
+    }
+
+    #[test]
+    fn checksum_matches_fnv1a_reference() {
+        assert_eq!(checksum(b"abc"), "e71fa2190541574b");
+    }
+
+    #[test]
+    fn identifiers_reject_path_separators() {
+        assert!(valid_id("dataset-123"));
+        assert!(!valid_id("../dataset"));
+        assert!(!valid_id(""));
+    }
+}
