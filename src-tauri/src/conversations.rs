@@ -103,12 +103,21 @@ fn write_atomic(path: &Path, conversation: &Conversation) -> Result<(), String> 
 }
 
 fn read_conversation(path: &Path) -> Result<Conversation, String> {
-    let source = if path.exists() { path.to_path_buf() } else { path.with_extension("json.bak") };
-    let bytes = fs::read(source).map_err(|e| format!("Could not read conversation or its backup: {e}"))?;
-    let value: Conversation = serde_json::from_slice(&bytes)
-        .map_err(|e| format!("Conversation file is invalid: {e}"))?;
-    validate(&value)?;
-    Ok(value)
+    let backup = path.with_extension("json.bak");
+    let mut last_error = "Conversation and backup files are missing.".to_owned();
+    for source in [path.to_path_buf(), backup] {
+        if !source.exists() { continue; }
+        let parsed = fs::read(&source)
+            .map_err(|e| format!("Could not read conversation file: {e}"))
+            .and_then(|bytes| serde_json::from_slice::<Conversation>(&bytes)
+                .map_err(|e| format!("Conversation file is invalid: {e}")))
+            .and_then(|value| validate(&value).map(|()| value));
+        match parsed {
+            Ok(value) => return Ok(value),
+            Err(error) => last_error = error,
+        }
+    }
+    Err(format!("Could not recover conversation: {last_error}"))
 }
 
 #[tauri::command]
@@ -198,6 +207,9 @@ mod tests {
         value.updated_at = now_ms();
         write_atomic(&path, &value).unwrap();
         assert_eq!(read_conversation(&path).unwrap(), value);
+        assert!(path.with_extension("json.bak").is_file());
+        fs::remove_file(&path).unwrap();
+        assert_eq!(read_conversation(&path).unwrap().title, "New conversation");
         fs::remove_dir_all(root).unwrap();
     }
 
