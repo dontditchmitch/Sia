@@ -13,7 +13,8 @@
 - Replaced conversation files retain one previous `.json.bak` copy; reads fall back to that copy if the primary document is missing.
 - No conversation deletion, rename, export/import, or cross-device sync is included.
 ### Verification
-- Implementation is under review; CI results will be recorded after the branch is pushed.
+- Initial CI run **49636972765** passed frontend syntax but failed both Windows and Ubuntu Rust jobs at `cargo fmt --check` because the two new Rust files were not rustfmt-formatted; Rust tests and Cargo check were skipped.
+- Applied the rustfmt changes to `conversations.rs` and `inference.rs`. A new CI run on the updated branch is required; tests and Cargo check remain unverified.
 
 
 ## [0.6.0] - 2026-12-15
