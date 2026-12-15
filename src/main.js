@@ -553,7 +553,13 @@ function renderDatasetList(items) {
       row.append(key, detail);
       details.append(row);
     }
-    if (item.integrityMessage) {\n      const warning = document.createElement("p");\n      warning.className = "fit-warning small-note";\n      warning.textContent = item.integrityMessage;\n      details.append(warning);\n    }\n    const paths = document.createElement("p");
+    if (item.integrityMessage) {
+      const warning = document.createElement("p");
+      warning.className = "fit-warning small-note";
+      warning.textContent = item.integrityMessage;
+      details.append(warning);
+    }
+    const paths = document.createElement("p");
     paths.className = "muted small-note model-path";
     paths.textContent = "Prepared: " + item.preparedFile + "\nManifest: " + item.manifestFile;
     card.append(heading, details, paths);
