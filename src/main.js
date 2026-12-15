@@ -39,14 +39,14 @@ async function refreshResources() {
     const status = await invoke("inspect_resources", { profile: profileSelect.value });
     resourceStatus.replaceChildren();
     const lines = [
-      [ "Selected profile", status.profile ],
-      [ "Hardware recommendation", status.recommendedProfile ],
-      [ "Memory available now", formatBytes(status.availableMemoryBytes) ],
-      [ "Conservative memory budget", formatBytes(status.safeMemoryBudgetBytes) ],
-      [ "Logical processors", String(status.logicalProcessors) ],
-      [ "Suggested CPU threads", `${status.suggestedCpuThreads} of ${status.logicalProcessors}` ],
-      [ "CPU planning target", `${status.cpuLimitPercent}%` ],
-      [ "Memory planning target", `${status.memoryLimitPercent}% of installed RAM` ],
+      ["Selected profile", status.profile],
+      ["Hardware recommendation", status.recommendedProfile],
+      ["Memory available now", formatBytes(status.availableMemoryBytes)],
+      ["Conservative memory budget", formatBytes(status.safeMemoryBudgetBytes)],
+      ["Logical processors", String(status.logicalProcessors)],
+      ["Suggested CPU threads", `${status.suggestedCpuThreads} of ${status.logicalProcessors}`],
+      ["CPU planning target", `${status.cpuLimitPercent}%`],
+      ["Memory planning target", `${status.memoryLimitPercent}% of installed RAM`],
     ];
     for (const [label, value] of lines) {
       const row = document.createElement("div");
@@ -170,13 +170,63 @@ estimateButton?.addEventListener("click", async () => {
   }
 });
 
-
 const modelList = document.querySelector("#model-list");
 const modelImportButton = document.querySelector("#import-model");
 const modelRefreshButton = document.querySelector("#refresh-models");
 const modelImportStatus = document.querySelector("#model-import-status");
+const chatModelSelect = document.querySelector("#chat-model-select");
+const loadChatModelButton = document.querySelector("#load-chat-model");
+const unloadChatModelButton = document.querySelector("#unload-chat-model");
+const chatModelStatus = document.querySelector("#chat-model-status");
+const chatTranscript = document.querySelector("#chat-transcript");
+const chatForm = document.querySelector("#chat-form");
+const chatInput = document.querySelector("#chat-input");
+const sendChatButton = document.querySelector("#send-chat-message");
+let importedModels = [];
+
+function addChatMessage(role, content) {
+  const message = document.createElement("article");
+  message.className = `chat-message ${role}`;
+  const label = document.createElement("span");
+  label.className = "chat-message-label";
+  label.textContent = role === "user" ? "You" : "Sia";
+  const body = document.createElement("p");
+  body.textContent = content;
+  message.append(label, body);
+  chatTranscript.append(message);
+  chatTranscript.scrollTop = chatTranscript.scrollHeight;
+}
+
+function updateChatAvailability(loaded) {
+  chatInput.disabled = !loaded;
+  sendChatButton.disabled = !loaded;
+  unloadChatModelButton.disabled = !loaded;
+  loadChatModelButton.disabled = loaded;
+  chatModelSelect.disabled = loaded;
+}
+
+function populateChatModels(models) {
+  chatModelSelect.replaceChildren();
+  if (!models.length) {
+    const option = document.createElement("option");
+    option.value = "";
+    option.textContent = "No imported models";
+    chatModelSelect.append(option);
+    loadChatModelButton.disabled = true;
+    return;
+  }
+  for (const model of models) {
+    const option = document.createElement("option");
+    option.value = model.id;
+    option.textContent = `${model.name} · ${model.architecture}`;
+    chatModelSelect.append(option);
+  }
+  loadChatModelButton.disabled = false;
+}
 
 function renderModelList(models) {
+  importedModels = models;
+  populateChatModels(models);
   modelList.replaceChildren();
   if (!models.length) {
     const empty = document.createElement("p");
@@ -263,4 +313,80 @@ modelImportButton?.addEventListener("click", async () => {
   }
 });
 
+loadChatModelButton?.addEventListener("click", async () => {
+  const modelId = chatModelSelect.value;
+  if (!modelId) return;
+  loadChatModelButton.disabled = true;
+  chatModelStatus.textContent = "Loading model into memory. This may take a while…";
+  try {
+    const status = await invoke("load_model", { modelId });
+    chatModelStatus.textContent = `Loaded ${status.modelName} · ${status.architecture} · ${status.backend} · ${status.contextLength} context`;
+    chatTranscript.replaceChildren();
+    const welcome = document.createElement("p");
+    welcome.className = "muted chat-session-note";
+    welcome.textContent = `Conversation started with ${status.modelName}. Messages are processed locally.`;
+    chatTranscript.append(welcome);
+    updateChatAvailability(true);
+  } catch (error) {
+    chatModelStatus.textContent = `Could not load model: ${String(error)}`;
+    loadChatModelButton.disabled = false;
+  }
+});
+
+unloadChatModelButton?.addEventListener("click", async () => {
+  unloadChatModelButton.disabled = true;
+  try {
+    await invoke("unload_model");
+    chatModelStatus.textContent = "Model unloaded. Model memory has been released.";
+    updateChatAvailability(false);
+  } catch (error) {
+    chatModelStatus.textContent = `Could not unload model: ${String(error)}`;
+    unloadChatModelButton.disabled = false;
+  }
+});
+
+chatForm?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const message = chatInput.value.trim();
+  if (!message || sendChatButton.disabled) return;
+  addChatMessage("user", message);
+  chatInput.value = "";
+  chatInput.disabled = true;
+  sendChatButton.disabled = true;
+  chatModelStatus.textContent = "Generating on the CPU…";
+  const pending = document.createElement("p");
+  pending.className = "muted chat-pending";
+  pending.textContent = "Sia is thinking…";
+  chatTranscript.append(pending);
+  chatTranscript.scrollTop = chatTranscript.scrollHeight;
+  try {
+    const response = await invoke("send_message", { message });
+    pending.remove();
+    addChatMessage("assistant", response || "(The model returned an empty response.)");
+    chatModelStatus.textContent = "Ready · CPU inference";
+  } catch (error) {
+    pending.remove();
+    chatModelStatus.textContent = `Generation failed: ${String(error)}`;
+  } finally {
+    chatInput.disabled = false;
+    sendChatButton.disabled = false;
+    chatInput.focus();
+  }
+});
+
+async function refreshChatStatus() {
+  try {
+    const status = await invoke("get_model_status");
+    if (status.loaded) {
+      chatModelStatus.textContent = `Loaded ${status.modelName} · ${status.architecture} · ${status.backend}`;
+      updateChatAvailability(true);
+    } else {
+      updateChatAvailability(false);
+    }
+  } catch (error) {
+    chatModelStatus.textContent = `Could not inspect inference status: ${String(error)}`;
+  }
+}
+
 void refreshModels();
+void refreshChatStatus();
