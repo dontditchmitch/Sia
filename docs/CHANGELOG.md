@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.5.0] - 2026-12-15
+### Added
+- Local GGUF model import service with format/version/header validation and bounded metadata parsing.
+- Persistent version-1 model registry stored in the app-data models directory.
+- Model metadata records for display name, architecture, file type, parameter count, file size, local copy path, and import timestamp.
+- Models view for importing a local GGUF file by path and reviewing the imported model library.
+- Rust tests for valid metadata parsing, malformed headers, unsupported GGUF versions, import persistence, and extension rejection.
+### Changed
+- Bumped application, Tauri bundle, and Rust package version to 0.5.0.
+- Updated Chat and Models navigation to reflect the implemented model-library foundation.
+- Corrected the 0.4.0 limitation record: cross-platform CI passed; packaged desktop build and interactive runtime behavior were not exercised.
+### Limitations
+- Model files are copied locally; no remote download, upload, model deletion, provenance/signature validation, or non-GGUF format support is implemented.
+- GGUF import/cataloging does not load model weights or provide inference/chat. CPU-first runtime integration and token generation are planned for 0.6.0.
+- Registry writes are designed for the single-user desktop flow and are not serialized against concurrent import commands.
+### Verification
+- Validation is pending the GitHub Actions run for this branch. No local Rust formatter, test, or build result is claimed.
+
 ## [0.4.0] - 2026-12-15
 ### Added
 - OS-specific local application-data storage layout with separate settings, models, datasets, conversations, checkpoints, logs, and backups directories.
@@ -15,9 +33,9 @@
 - Storage directories are foundations; model, dataset, conversation, checkpoint, and log content workflows are not implemented.
 - No cloud synchronization, data deletion/cleanup UI, or general schema migration framework is implemented.
 - Corrected the Rust formatting differences in the settings/storage module identified by the prior Windows and Ubuntu CI runs.
-- Settings backup recovery and cross-platform file replacement require CI/runtime verification before release.
+- CI validated settings tests and compilation on Windows and Ubuntu. The workflow does not run a full packaged Tauri desktop build or exercise interactive runtime behavior.
 ### Verification
-- GitHub Actions run **49621574199** passed on Windows and Ubuntu: icon generation, Rust formatting, Rust unit tests, and Cargo check all succeeded. Frontend syntax validation also passed.
+- GitHub Actions run 49621574199 passed on Windows and Ubuntu: icon generation, Rust formatting, Rust unit tests, and Cargo check all succeeded. Frontend syntax validation also passed.
 
 ## [0.3.0] - 2026-12-15
 ### Added
@@ -53,6 +71,7 @@
 ### Added
 - Initial Tauri 2/Rust desktop scaffold, responsive navigation, and project documentation.
 
+[0.5.0]: https://github.com/dontditchmitch/Sia/releases/tag/v0.5.0
 [0.4.0]: https://github.com/dontditchmitch/Sia/releases/tag/v0.4.0
 [0.3.0]: https://github.com/dontditchmitch/Sia/releases/tag/v0.3.0
 [0.2.0]: https://github.com/dontditchmitch/Sia/releases/tag/v0.2.0
