@@ -179,7 +179,15 @@ fn normalize(root: &Value, name: &str, bytes: usize) -> Result<(Vec<Value>, Prev
                     .get("text")
                     .and_then(Value::as_str)
                     .map(str::to_owned)
-                    .or_else(|| o.get("parts").and_then(Value::as_array).map(|parts| parts.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("")))
+                    .or_else(|| {
+                        o.get("parts").and_then(Value::as_array).map(|parts| {
+                            parts
+                                .iter()
+                                .filter_map(Value::as_str)
+                                .collect::<Vec<_>>()
+                                .join("")
+                        })
+                    })
                     .unwrap_or_default(),
                 _ => {
                     return Err(format!(
@@ -312,7 +320,11 @@ pub fn list_datasets(app: AppHandle) -> Result<Vec<Record>, String> {
             .map_err(|e| format!("Invalid dataset manifest: {e}"))?;
         let id = v["datasetId"]
             .as_str()
-            .filter(|id| !id.is_empty() && id.len() <= 80 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+            .filter(|id| {
+                !id.is_empty()
+                    && id.len() <= 80
+                    && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+            })
             .ok_or("Manifest has an invalid dataset ID.")?
             .to_owned();
         let file = v
@@ -320,17 +332,43 @@ pub fn list_datasets(app: AppHandle) -> Result<Vec<Record>, String> {
             .and_then(Value::as_str)
             .ok_or("Manifest missing prepared file.")?;
         if file != format!("{id}.jsonl") {
-            return Err(format!("Manifest prepared path is invalid for dataset {id}."));
+            return Err(format!(
+                "Manifest prepared path is invalid for dataset {id}."
+            ));
         }
         let prepared = base.join("prepared").join(file);
         let source_path = base.join("imports").join(format!("{id}.json"));
-        let source_expected = v.pointer("/source/hash").and_then(Value::as_str).unwrap_or("");
-        let prepared_expected = v.pointer("/prepared/hash").and_then(Value::as_str).unwrap_or("");
+        let source_expected = v
+            .pointer("/source/hash")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let prepared_expected = v
+            .pointer("/prepared/hash")
+            .and_then(Value::as_str)
+            .unwrap_or("");
         let source_bytes = fs::read(&source_path).ok();
         let prepared_bytes = fs::read(&prepared).ok();
-        let integrity_valid = source_bytes.as_ref().is_some_and(|bytes| checksum(bytes) == source_expected && bytes.len() as u64 == v.pointer("/source/byteLength").and_then(Value::as_u64).unwrap_or(u64::MAX))
-            && prepared_bytes.as_ref().is_some_and(|bytes| checksum(bytes) == prepared_expected && bytes.len() as u64 == v.pointer("/prepared/byteLength").and_then(Value::as_u64).unwrap_or(u64::MAX));
-        let integrity_message = if integrity_valid { None } else { Some("Source or prepared artifact is missing or does not match its manifest checksum.".to_owned()) };
+        let integrity_valid = source_bytes.as_ref().is_some_and(|bytes| {
+            checksum(bytes) == source_expected
+                && bytes.len() as u64
+                    == v.pointer("/source/byteLength")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(u64::MAX)
+        }) && prepared_bytes.as_ref().is_some_and(|bytes| {
+            checksum(bytes) == prepared_expected
+                && bytes.len() as u64
+                    == v.pointer("/prepared/byteLength")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(u64::MAX)
+        });
+        let integrity_message = if integrity_valid {
+            None
+        } else {
+            Some(
+                "Source or prepared artifact is missing or does not match its manifest checksum."
+                    .to_owned(),
+            )
+        };
         out.push(Record {
             id,
             source_name: v
