@@ -1,8 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod resource;
-mod system;
 mod storage;
+mod system;
 
 #[tauri::command]
 fn inspect_system() -> system::SystemSnapshot {
