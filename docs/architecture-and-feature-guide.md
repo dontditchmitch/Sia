@@ -19,14 +19,16 @@ Sia is a lightweight, local-first desktop application for creating, training, ma
 - **GGUF import/registry:** `src-tauri/src/model.rs`.
 - **Inference state and commands:** `src-tauri/src/inference.rs`.
 - **Conversation documents and storage:** `src-tauri/src/conversations.rs`.
-- **Dataset import, validation, and preparation:** `src-tauri/src/datasets.rs`.\n- **Dataset import, validation, and preparation:** `src-tauri/src/datasets.rs`.
+- **Dataset import, validation, and preparation:** `src-tauri/src/datasets.rs`.
+- **Training configuration and preflight plans:** `src-tauri/src/training.rs`.
 - **Entry point/command registration:** `src-tauri/src/main.rs`.
 - **Continuous checks:** `.github/workflows/ci.yml`.
 
 ## Current navigation and implemented scope
 
 - **Chat:** choose an imported model, load/unload it, submit messages, and display complete responses from local CPU inference. Versioned transcripts persist locally; runtime token context remains session-only.
-- **Datasets:** local JSON conversation preview, validation, normalization, JSONL preparation, manifests, and dataset listing.\n- **Training:** choose verified datasets and imported models, configure a future run, run resource/checkpoint-directory preflight, and save plans. Actual training is not implemented.
+- **Datasets:** local JSON conversation preview, validation, normalization, JSONL preparation, manifests, and dataset listing.
+- **Training:** choose verified datasets and imported models, configure a future run, run resource/checkpoint-directory preflight, and save plans. Actual training is not implemented.
 - **Models:** local GGUF v2/v3 import, bounded header/metadata validation, and registry listing.
 - **Settings:** resource profile selection, point-in-time resource status, workload preflight estimates, persisted preferences, and local storage directory overview.
 
