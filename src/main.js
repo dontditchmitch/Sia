@@ -671,3 +671,191 @@ prepareDatasetButton?.addEventListener("click", async () => {
 
 document.querySelector("#refresh-datasets")?.addEventListener("click", refreshDatasets);
 void refreshDatasets();
+
+
+const trainingDatasetSelect = document.querySelector("#training-dataset");
+const trainingModelSelect = document.querySelector("#training-model");
+const createTrainingPlanButton = document.querySelector("#create-training-plan");
+const trainingPreflightStatus = document.querySelector("#training-preflight-status");
+const trainingPlanList = document.querySelector("#training-plan-list");
+
+function fillTrainingSelect(select, items, emptyLabel, labelFor) {
+  const previous = select.value;
+  select.replaceChildren();
+  const empty = document.createElement("option");
+  empty.value = "";
+  empty.textContent = emptyLabel;
+  select.append(empty);
+  for (const item of items) {
+    const option = document.createElement("option");
+    option.value = item.id;
+    option.textContent = labelFor(item);
+    select.append(option);
+  }
+  if (items.some(item => item.id === previous)) select.value = previous;
+}
+
+async function refreshTrainingSources() {
+  try {
+    const [datasets, models] = await Promise.all([
+      invoke("list_datasets"),
+      invoke("list_models"),
+    ]);
+    const verified = datasets.filter(item => item.integrityValid);
+    fillTrainingSelect(
+      trainingDatasetSelect,
+      verified,
+      verified.length ? "Choose a verified dataset" : "No verified datasets",
+      item => `${item.sourceName} · ${item.conversationCount} conversations · ${item.messageCount} messages`,
+    );
+    fillTrainingSelect(
+      trainingModelSelect,
+      models,
+      models.length ? "Choose an imported model" : "No imported models",
+      item => `${item.name} · ${item.architecture} · ${formatBytes(item.fileSizeBytes)}`,
+    );
+  } catch (error) {
+    trainingPreflightStatus.textContent = "Could not load training inputs: " + String(error);
+  }
+}
+
+function renderTrainingPlans(plans) {
+  trainingPlanList.replaceChildren();
+  if (!plans.length) {
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.textContent = "No preflight plans saved yet.";
+    trainingPlanList.append(empty);
+    return;
+  }
+  for (const plan of plans) {
+    const card = document.createElement("article");
+    card.className = "model-card";
+    const heading = document.createElement("div");
+    heading.className = "model-card-heading";
+    const name = document.createElement("h3");
+    name.textContent = plan.modelName + " · " + plan.datasetName;
+    const badge = document.createElement("span");
+    badge.className = "model-badge";
+    badge.textContent = plan.likelyToFit ? "Preflight ready" : "Resource blocked";
+    heading.append(name, badge);
+    const rows = [
+      ["Status", plan.status.replaceAll("_", " ")],
+      ["Dataset", `${plan.datasetConversations.toLocaleString()} conversations · ${plan.datasetMessages.toLocaleString()} messages`],
+      ["Configuration", `${plan.config.epochs} epochs · batch ${plan.config.batchSize} · sequence ${plan.config.sequenceLength}`],
+      ["Estimated memory", formatBytes(plan.estimatedMemoryBytes)],
+      ["Safe budget", formatBytes(plan.safeMemoryBudgetBytes)],
+      ["Checkpoint location", plan.checkpointDirectory],
+      ["Training progress", plan.executionStarted ? plan.progressPercent + "%" : "Not started · 0%"],
+      ["Created", new Date(Number(plan.createdAt)).toLocaleString()],
+    ];
+    const details = document.createElement("div");
+    details.className = "model-details";
+    for (const [label, value] of rows) {
+      const row = document.createElement("div");
+      row.className = "hardware-row";
+      const key = document.createElement("span");
+      key.textContent = label;
+      const detail = document.createElement("strong");
+      detail.textContent = value;
+      row.append(key, detail);
+      details.append(row);
+    }
+    const steps = document.createElement("ul");
+    steps.className = "training-checklist";
+    for (const step of plan.completedPreflightSteps) {
+      const item = document.createElement("li");
+      item.textContent = step;
+      steps.append(item);
+    }
+    const warnings = document.createElement("div");
+    warnings.className = "training-warnings";
+    for (const warningText of plan.warnings) {
+      const warning = document.createElement("p");
+      warning.className = "fit-warning small-note";
+      warning.textContent = warningText;
+      warnings.append(warning);
+    }
+    card.append(heading, details, steps, warnings);
+    trainingPlanList.append(card);
+  }
+}
+
+async function refreshTrainingPlans() {
+  trainingPlanList.textContent = "Reading saved training plans…";
+  try {
+    renderTrainingPlans(await invoke("list_training_plans"));
+  } catch (error) {
+    trainingPlanList.textContent = "Could not load training plans: " + String(error);
+  }
+}
+
+createTrainingPlanButton?.addEventListener("click", async () => {
+  const config = {
+    datasetId: trainingDatasetSelect.value,
+    modelId: trainingModelSelect.value,
+    epochs: Number(document.querySelector("#training-epochs").value),
+    batchSize: Number(document.querySelector("#training-batch").value),
+    sequenceLength: Number(trainingSequenceSelect.value),
+    learningRate: Number(document.querySelector("#training-learning-rate").value),
+    checkpointEverySteps: Number(document.querySelector("#training-checkpoint-interval").value),
+  };
+  if (!config.datasetId || !config.modelId) {
+    trainingPreflightStatus.textContent = "Select both a verified prepared dataset and an imported base model.";
+    return;
+  }
+  createTrainingPlanButton.disabled = true;
+  trainingPreflightStatus.textContent = "1/4 · Verifying dataset and model files…";
+  try {
+    trainingPreflightStatus.textContent = "2/4 · Inspecting current memory budget and training configuration…";
+    const plan = await invoke("create_training_plan", {
+      profile: profileSelect.value,
+      config,
+    });
+    trainingPreflightStatus.replaceChildren();
+    const heading = document.createElement("strong");
+    heading.className = plan.likelyToFit ? "fit-positive" : "fit-warning";
+    heading.textContent = plan.likelyToFit
+      ? "Preflight saved · estimated within current budget"
+      : "Preflight saved · resource estimate blocks future training";
+    trainingPreflightStatus.append(heading);
+    for (const [label, value] of [
+      ["Plan ID", plan.id],
+      ["Estimated memory", formatBytes(plan.estimatedMemoryBytes)],
+      ["Safe budget", formatBytes(plan.safeMemoryBudgetBytes)],
+      ["Available memory", formatBytes(plan.availableMemoryBytes)],
+      ["Checkpoint directory", plan.checkpointDirectory],
+      ["Training progress", "0% · no training has started"],
+    ]) {
+      const row = document.createElement("div");
+      row.className = "hardware-row";
+      const key = document.createElement("span");
+      key.textContent = label;
+      const detail = document.createElement("strong");
+      detail.textContent = value;
+      row.append(key, detail);
+      trainingPreflightStatus.append(row);
+    }
+    for (const step of plan.completedPreflightSteps) {
+      const note = document.createElement("p");
+      note.className = "fit-positive small-note";
+      note.textContent = "✓ " + step;
+      trainingPreflightStatus.append(note);
+    }
+    for (const warningText of plan.warnings) {
+      const warning = document.createElement("p");
+      warning.className = "fit-warning small-note";
+      warning.textContent = warningText;
+      trainingPreflightStatus.append(warning);
+    }
+    await refreshTrainingPlans();
+  } catch (error) {
+    trainingPreflightStatus.textContent = "Training preflight failed: " + String(error);
+  } finally {
+    createTrainingPlanButton.disabled = false;
+  }
+});
+
+document.querySelector("#refresh-training-plans")?.addEventListener("click", refreshTrainingPlans);
+void refreshTrainingSources();
+void refreshTrainingPlans();
