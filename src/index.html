@@ -18,7 +18,7 @@
       </nav>
       <div class="sidebar-bottom">
         <button class="nav-item" data-view="settings">Settings</button>
-        <span class="version">Sia 0.5.0 · Model library</span>
+        <span class="version">Sia 0.6.0 · Local inference</span>
       </div>
     </aside>
     <main class="main-panel">
@@ -26,12 +26,24 @@
         <div><p class="eyebrow">LOCAL LANGUAGE MODEL STUDIO</p><h1 id="page-title">Chat</h1></div>
         <div class="status-pill"><span class="status-dot"></span> Local-first</div>
       </header>
-      <section class="content" id="view-chat">
-        <div class="welcome-card">
-          <div class="welcome-icon">S</div><p class="eyebrow">WELCOME TO SIA</p>
-          <h2>A small, adaptable home for your language models.</h2>
-          <p class="muted">Sia 0.5.0 can import, validate, and organize local GGUF models. Loading a model for conversation and text generation is the next milestone.</p>
-          <div class="notice"><strong>Model engine foundation ready</strong><span>Open Models to import a local GGUF model into Sia's private application-data folder.</span></div>
+      <section class="content chat-content" id="view-chat">
+        <div class="chat-shell">
+          <div class="chat-toolbar">
+            <div class="chat-model-controls">
+              <label class="field-label" for="chat-model-select">Local model</label>
+              <select id="chat-model-select" class="field-control"><option value="">No imported models</option></select>
+              <button id="load-chat-model" class="primary-button">Load model</button>
+              <button id="unload-chat-model" class="secondary-button" disabled>Unload</button>
+            </div>
+            <div id="chat-model-status" class="chat-model-status" role="status">Import a GGUF model in Models, then load it here.</div>
+          </div>
+          <div id="chat-transcript" class="chat-transcript" role="log" aria-live="polite" aria-relevant="additions">
+            <div class="chat-empty"><div class="welcome-icon">S</div><h2>Start a conversation</h2><p class="muted">Load a compatible local GGUF model to begin. Prompts and generation run on this computer using the CPU backend.</p></div>
+          </div>
+          <form id="chat-form" class="chat-composer">
+            <textarea id="chat-input" rows="2" maxlength="16384" placeholder="Message Sia…" aria-label="Message" disabled></textarea>
+            <div class="composer-footer"><span class="muted small-note">Local inference · Chat history is currently held in memory</span><button id="send-chat-message" class="primary-button" type="submit" disabled>Send</button></div>
+          </form>
         </div>
       </section>
       <section class="content hidden" id="view-training">
@@ -47,7 +59,7 @@
             <label class="field-label" for="model-display-name">Display name (optional)</label>
             <input id="model-display-name" class="field-control" type="text" maxlength="120" placeholder="Use the model's embedded name" />
             <button id="import-model" class="primary-button">Import model</button>
-            <div id="model-import-status" class="resource-status" role="status">Only local GGUF v2/v3 files are supported in this milestone.</div>
+            <div id="model-import-status" class="resource-status" role="status">Only local GGUF v2/v3 files are supported by the importer.</div>
           </div>
           <div class="section-card model-library-card">
             <div class="model-heading"><div><p class="eyebrow">IMPORTED MODELS</p><h2>Your library</h2></div><button id="refresh-models" class="secondary-button">Refresh</button></div>
