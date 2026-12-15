@@ -373,6 +373,42 @@ mod tests {
     }
 
     #[test]
+    fn checkpoint_preflight_probe_is_removed() {
+        let root = std::env::temp_dir().join(format!("sia-training-probe-{}", now()));
+        let directory = checkpoint_probe(&root).unwrap();
+        assert!(directory.is_dir());
+        assert_eq!(fs::read_dir(&directory).unwrap().count(), 0);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn dataset_preflight_detects_artifact_tampering() {
+        let root = std::env::temp_dir().join(format!("sia-training-dataset-{}", now()));
+        for folder in ["datasets/manifests", "datasets/imports", "datasets/prepared"] {
+            fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        let source = br#"{"messages":[]}"#;
+        let prepared = b"{\\"schemaVersion\\":1}\\n";
+        fs::write(root.join("datasets/imports/dataset-1.json"), source).unwrap();
+        fs::write(root.join("datasets/prepared/dataset-1.jsonl"), prepared).unwrap();
+        let manifest = serde_json::json!({
+            "manifestSchemaVersion": 1,
+            "datasetId": "dataset-1",
+            "source": {"fileName":"source.json","byteLength":source.len(),"hash":checksum(source)},
+            "prepared": {"fileName":"dataset-1.jsonl","byteLength":prepared.len(),"hash":checksum(prepared)},
+            "counts": {"preparedConversations":1,"preparedMessages":2}
+        });
+        fs::write(
+            root.join("datasets/manifests/dataset-1.manifest.json"),
+            serde_json::to_vec(&manifest).unwrap(),
+        ).unwrap();
+        assert!(verify_dataset(&root, "dataset-1").is_ok());
+        fs::write(root.join("datasets/prepared/dataset-1.jsonl"), b"tampered").unwrap();
+        assert!(verify_dataset(&root, "dataset-1").is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn checksum_matches_fnv1a_reference() {
         assert_eq!(checksum(b"abc"), "e71fa2190541574b");
     }
