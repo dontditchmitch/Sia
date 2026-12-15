@@ -10,7 +10,7 @@ Implemented in 0.6.0: CPU-only GGUF inference integration through the pure-Rust 
 
 Implemented in 0.6.1: persistent local conversation transcripts, history selection, startup transcript restoration, and backup recovery. In 0.6.2 development: optional restoration of recent conversation turns into the model's system context, bounded by actual tokenizer counts, a generation reserve, and a 40-turn cap.
 
-Implemented in 0.6.1 (PR #4, CI passed; awaiting merge): versioned local conversation transcripts, conversation creation/history selection, startup transcript restoration, and persistence of completed turns. Saved transcript display and optional context restoration are separate: when enabled, the latest whole turns are included in a clearly marked reference transcript in the system prompt; the feature does not replay messages as native alternating chat-template turns.
+PR #4, which introduced persistent conversations, is merged into `main` (merge commit `f6f76c06dbb3b73c377dce76039b9ba4ce389ad6`). Saved transcript display and optional context restoration are separate: when enabled, the latest whole turns are included in a clearly marked reference transcript in the system prompt; the feature does not replay messages as native alternating chat-template turns.
 
 Not yet complete: streaming token display, cancellation/stop-generation controls, multiple simultaneous loaded models, GPU acceleration, dataset preparation/training, checkpoint workflows, model downloads, signed updater, and full packaged desktop runtime verification. 0.6.0 is merged into `main` (PR #3, merge commit `1b8993fb02f2f9af912c360a2eb1c4f7e18663ff`).
 
