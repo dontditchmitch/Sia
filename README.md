@@ -8,6 +8,8 @@ Implemented foundations: Tauri 2/Rust desktop shell; on-demand OS/CPU/memory/sto
 
 Implemented in 0.6.0: CPU-only GGUF inference integration through the pure-Rust `llama-rs` runtime; local model loading from Sia's managed model library; an in-memory chat session with model chat-template/tokenizer handling; message generation on a blocking worker so inference does not run on the UI thread; load/unload/status commands; and a chat interface.
 
+Implemented in 0.6.1 (PR #4, CI passed; awaiting merge): versioned local conversation transcripts, conversation creation/history selection, startup transcript restoration, and persistence of completed turns. Saved transcript display does not yet restore runtime token context.
+
 Not yet complete: streaming token display, cancellation/stop-generation controls, multiple simultaneous loaded models, GPU acceleration, dataset preparation/training, checkpoint workflows, model downloads, signed updater, and full packaged desktop runtime verification. 0.6.0 is merged into `main` (PR #3, merge commit `1b8993fb02f2f9af912c360a2eb1c4f7e18663ff`).
 
 ## Model library (0.5.0)
@@ -81,6 +83,8 @@ Resource estimates are advisory approximations. They do not guarantee that a mod
 ## Validation status
 
 The 0.5.0 PR was merged into `main` with merge commit `5ea23ad0ad0162421e17a0e38420dae094ee43e0`. GitHub Actions run **49626947141** passed on Windows and Ubuntu, including icon generation, Rust formatting, Rust tests, Cargo check, and frontend syntax. This does not cover packaged installer creation or interactive desktop inference.
+
+The 0.6.1 PR CI run (**49639853830**) passed frontend syntax, Windows and Ubuntu Rust formatting, unit tests, and Cargo check. An initial formatting-only failure (**49636972765**) was corrected before the passing run.
 
 The initial 0.6.0 CI run (**49629109456**) exposed a formatting issue. It was corrected before merge. Final PR CI run **49630637631** passed frontend syntax and Windows/Ubuntu Rust formatting, unit tests, and Cargo check. No local Rust formatter, test, or build result is claimed. An actual model-load/chat smoke test against a real compatible GGUF model remains outstanding and is not part of the current CI workflow.
 
