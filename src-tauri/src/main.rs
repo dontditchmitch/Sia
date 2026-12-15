@@ -44,6 +44,9 @@ fn main() {
             inference::get_model_status,
             conversations::create_conversation,
             conversations::list_conversations,
+            conversations::get_conversation,
+            conversations::create_conversation,
+            conversations::list_conversations,
             conversations::get_conversation
         ])
         .run(tauri::generate_context!())
