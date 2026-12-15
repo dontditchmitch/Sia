@@ -39,10 +39,10 @@ fn atomic(path:&Path,b:&[u8])->Result<(),String>{
 fn normalize(root:&Value,name:&str,bytes:usize)->Result<(Vec<Value>,Preview),String>{
  let list=if let Some(a)=root.as_array(){a.clone()}else if let Some(a)=root.get("conversations").and_then(Value::as_array){a.clone()}else if root.get("messages").and_then(Value::as_array).is_some(){vec![root.clone()]}else{return Err("Unsupported JSON shape. Expected a conversation object, conversations array, or array of conversations.".into())};
  if list.is_empty()||list.len()>100_000{return Err("Dataset must contain 1 to 100,000 conversations.".into());}
- let mut ids=HashSet::new();let mut output=Vec::new();let mut warnings=Vec::new();let mut skipped=0;let mut accepted=0;
+ let mut ids=HashSet::new();let mut output=Vec::new();let mut warnings=Vec::new();let mut skipped=0;let mut accepted=0;let mut total_messages=0;
  for (i,c) in list.iter().enumerate(){
   let msgs=c.get("messages").and_then(Value::as_array).ok_or_else(||format!("Conversation {} has no messages array.",i+1))?;
-  if msgs.len()>1_000_000{return Err("Conversation exceeds one million messages.".into());}
+  if msgs.len()>1_000_000{return Err("Conversation exceeds one million messages.".into());} total_messages+=msgs.len();
   let id=c.get("id").or_else(||c.get("conversationId")).and_then(Value::as_str).map(str::to_owned).unwrap_or_else(||format!("conversation-{}",i+1));
   if !ids.insert(id.clone()){return Err(format!("Duplicate conversation identifier: {id}."));}
   let mut clean=Vec::new();
@@ -52,13 +52,13 @@ fn normalize(root:&Value,name:&str,bytes:usize)->Result<(Vec<Value>,Preview),Str
    let text=match v{Value::String(s)=>s.clone(),Value::Array(a)=>a.iter().filter_map(|p|p.as_str().or_else(||p.get("text").and_then(Value::as_str))).collect::<Vec<_>>().join(""),Value::Object(o)=>o.get("text").and_then(Value::as_str).unwrap_or("").to_owned(),_=>return Err(format!("Conversation {} message {} has unsupported content.",i+1,j+1))};
    if text.len()>MAX_TEXT{return Err(format!("Conversation {} message {} exceeds 64 KiB.",i+1,j+1));}
    if !matches!(role.as_str(),"user"|"assistant")||text.trim().is_empty(){skipped+=1;continue;}
-   clean.push(json!({"role":role,"content":text}));accepted+=1;
+   clean.push(json!({"role":role,"content":text}));
   }
-  if clean.iter().any(|m|m["role"]=="user")&&clean.iter().any(|m|m["role"]=="assistant"){output.push(json!({"schemaVersion":1,"conversationId":id,"messages":clean}));}else{warnings.push(format!("Conversation {} skipped: it needs both user and assistant messages.",i+1));}
+  if clean.iter().any(|m|m["role"]=="user")&&clean.iter().any(|m|m["role"]=="assistant"){accepted+=clean.len();output.push(json!({"schemaVersion":1,"conversationId":id,"messages":clean}));}else{skipped+=clean.len();warnings.push(format!("Conversation {} skipped: it needs both user and assistant messages.",i+1));}
  }
  if skipped>0{warnings.push(format!("{skipped} non-training or empty messages were skipped."));}
  if output.is_empty(){return Err("No usable conversations. Each needs at least one user and one assistant message.".into());}
- let p=Preview{source_name:name.into(),source_bytes:bytes as u64,conversation_count:list.len(),accepted_conversations:output.len(),accepted_messages:accepted,skipped_messages:skipped,warnings,valid:true};Ok((output,p))
+ let skipped_messages=total_messages.saturating_sub(accepted);let p=Preview{source_name:name.into(),source_bytes:bytes as u64,conversation_count:list.len(),accepted_conversations:output.len(),accepted_messages:accepted,skipped_messages,warnings,valid:true};Ok((output,p))
 }
 fn validate(path:&str)->Result<(Vec<u8>,String,Vec<Value>,Preview),String>{let(b,n)=read_source(path)?;let v:Value=serde_json::from_slice(&b).map_err(|e|format!("Invalid JSON: {e}"))?;let(c,p)=normalize(&v,&n,b.len())?;Ok((b,n,c,p))}
 #[tauri::command]
