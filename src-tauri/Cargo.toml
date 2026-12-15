@@ -1,6 +1,6 @@
 [package]
 name = "sia"
-version = "0.6.2"
+version = "0.7.0"
 description = "Sia — a lightweight local-first language model studio"
 authors = ["Sia contributors"]
 edition = "2021"
