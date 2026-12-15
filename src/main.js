@@ -98,7 +98,7 @@ async function loadLocalState() {
     storageStatus.replaceChildren();
     const entries = [
       ["Application data", storage.root], ["Settings", storage.settings],
-      ["Models", storage.models], ["Datasets", storage.datasets],
+      ["Models", storage.models], ["Datasets", storage.datasets], ["Training plans", storage.training],
       ["Conversations", storage.conversations], ["Checkpoints", storage.checkpoints],
       ["Logs", storage.logs], ["Backups", storage.backups],
     ];
