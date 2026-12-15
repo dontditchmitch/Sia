@@ -124,7 +124,9 @@ pub fn inspect() -> SystemSnapshot {
         used_memory_bytes: system.used_memory(),
         disks,
         gpu_status: "not_detected".to_owned(),
-        gpu_note: "GPU enumeration is not implemented in this release. No GPU capability is assumed.".to_owned(),
+        gpu_note:
+            "GPU enumeration is not implemented in this release. No GPU capability is assumed."
+                .to_owned(),
     }
 }
 
