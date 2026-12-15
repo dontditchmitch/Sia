@@ -82,7 +82,7 @@ Resource estimates are advisory approximations. They do not guarantee that a mod
 
 The 0.5.0 PR was merged into `main` with merge commit `5ea23ad0ad0162421e17a0e38420dae094ee43e0`. GitHub Actions run **49626947141** passed on Windows and Ubuntu, including icon generation, Rust formatting, Rust tests, Cargo check, and frontend syntax. This does not cover packaged installer creation or interactive desktop inference.
 
-The 0.6.0 development branch is not yet validated. No local Rust formatter, test, or build result is claimed. The first CI run must verify the new runtime dependency and Tauri integration on both Windows and Ubuntu. An actual model-load/chat smoke test requires a compatible GGUF fixture/model and is not part of the current CI workflow.
+The first 0.6.0 CI run (**49629109456**) passed frontend syntax but both Windows and Ubuntu Rust jobs stopped at the same `cargo fmt --check` formatting issue; Rust tests and Cargo check were therefore skipped. That formatting issue has been corrected on the development branch and requires a fresh CI run. No local Rust formatter, test, or build result is claimed. An actual model-load/chat smoke test requires a compatible GGUF fixture/model and is not part of the current CI workflow.
 
 ## Documentation
 
