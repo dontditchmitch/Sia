@@ -96,6 +96,9 @@ Resource estimates are advisory approximations. They do not guarantee that a mod
 
 ## Validation status
 
+The 0.8.0 training-preflight CI run is pending. No local Rust build, packaged desktop build, interactive preflight, or actual training run is claimed.
+
+
 The 0.5.0 PR was merged into `main` with merge commit `5ea23ad0ad0162421e17a0e38420dae094ee43e0`. GitHub Actions run **49626947141** passed on Windows and Ubuntu, including icon generation, Rust formatting, Rust tests, Cargo check, and frontend syntax. This does not cover packaged installer creation or interactive desktop inference.
 
 The 0.7.0 dataset-preparation checks passed GitHub Actions run **49654084133** on Windows and Ubuntu: frontend syntax, Rust formatting, unit tests, and Cargo check. The later documentation-only CI run is tracked separately.
@@ -105,6 +108,8 @@ The 0.6.1 PR CI run (**49639853830**) passed frontend syntax, Windows and Ubuntu
 The initial 0.6.0 CI run (**49629109456**) exposed a formatting issue. It was corrected before merge. Final PR CI run **49630637631** passed frontend syntax and Windows/Ubuntu Rust formatting, unit tests, and Cargo check. No local Rust formatter, test, or build result is claimed. An actual model-load/chat smoke test against a real compatible GGUF model remains outstanding and is not part of the current CI workflow.
 
 ## Documentation
+- [0.8.0 training preflight update dump](docs/update-dumps/v0.8.0-training-preflight.md)
+- [0.7.0 dataset preparation update dump](docs/update-dumps/v0.7.0-dataset-preparation.md)
 - [0.6.2 context restoration update dump](docs/update-dumps/v0.6.2-context-restoration.md)
 
 - [Architecture and Feature Guide](docs/architecture-and-feature-guide.md)
