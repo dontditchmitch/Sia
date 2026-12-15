@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.4.0] - 2026-12-15
+### Added
+- OS-specific local application-data storage layout with separate settings, models, datasets, conversations, checkpoints, logs, and backups directories.
+- Version-1 JSON settings schema with validation and persistent resource-profile preference.
+- Settings replacement through a temporary file, preserving the prior settings document as a backup.
+- Invalid-settings recovery that attempts the backup and otherwise falls back to safe defaults without deleting the original invalid file.
+- Settings UI storage-location overview and visible recovery warnings.
+- Rust tests for settings validation/defaults, round-trip persistence and backup recovery, and directory initialization.
+### Changed
+- Bumped application, Tauri bundle, and Rust package version to 0.4.0.
+- Resource profile now loads on startup and saves when changed.
+### Limitations
+- Storage directories are foundations; model, dataset, conversation, checkpoint, and log content workflows are not implemented.
+- No cloud synchronization, data deletion/cleanup UI, or general schema migration framework is implemented.
+- Settings backup recovery and cross-platform file replacement require CI/runtime verification before release.
+
 ## [0.3.0] - 2026-12-15
 ### Added
 - Efficiency, Balanced, and Performance resource-planning profiles with hardware-based recommendations.
@@ -34,6 +50,7 @@
 ### Added
 - Initial Tauri 2/Rust desktop scaffold, responsive navigation, and project documentation.
 
+[0.4.0]: https://github.com/dontditchmitch/Sia/releases/tag/v0.4.0
 [0.3.0]: https://github.com/dontditchmitch/Sia/releases/tag/v0.3.0
 [0.2.0]: https://github.com/dontditchmitch/Sia/releases/tag/v0.2.0
 [0.1.0]: https://github.com/dontditchmitch/Sia/releases/tag/v0.1.0
