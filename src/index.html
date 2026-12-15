@@ -14,11 +14,12 @@
       <nav aria-label="Main navigation">
         <button class="nav-item active" data-view="chat" aria-current="page">Chat</button>
         <button class="nav-item" data-view="datasets">Datasets</button>
+        <button class="nav-item" data-view="training">Training</button>
         <button class="nav-item" data-view="models">Models</button>
       </nav>
       <div class="sidebar-bottom">
         <button class="nav-item" data-view="settings">Settings</button>
-        <span class="version">Sia 0.7.0 · Dataset preparation</span>
+        <span class="version">Sia 0.8.0 · Training preflight</span>
       </div>
     </aside>
     <main class="main-panel">
@@ -49,6 +50,34 @@
       </section>
       <section class="content hidden" id="view-datasets">
         <div class="datasets-layout"><div class="section-card"><p class="eyebrow">DATASET WORKSPACE · 0.7.0</p><h2>Import conversation data</h2><p class="muted">Preview and validate a local JSON conversation export before preparing a separate training dataset. The original file is preserved. Preparation does not train or modify a model.</p><label class="field-label" for="dataset-source-path">Full path to JSON file</label><input id="dataset-source-path" class="field-control" type="text" autocomplete="off" spellcheck="false" placeholder="C:\Users\you\Documents\conversations.json" /><div class="dataset-actions"><button id="preview-dataset" class="secondary-button" type="button">Preview &amp; validate</button><button id="prepare-dataset" class="primary-button" type="button" disabled>Prepare dataset</button></div><div id="dataset-preview" class="resource-status" role="status" aria-live="polite">Choose a JSON conversation export to inspect it. Maximum source size: 64 MiB.</div></div><div class="section-card"><div class="model-heading"><div><p class="eyebrow">PREPARED DATASETS</p><h2>Local dataset library</h2></div><button id="refresh-datasets" class="secondary-button" type="button">Refresh</button></div><div id="dataset-list" class="model-list" role="status">Loading prepared datasets…</div></div></div>
+      </section>
+      <section class="content hidden" id="view-training">
+        <div class="training-layout">
+          <div class="section-card">
+            <p class="eyebrow">TRAINING WORKSPACE · 0.8.0</p>
+            <h2>Configure a future training run</h2>
+            <p class="muted">Select a verified prepared dataset and a locally imported model. Sia validates the inputs, estimates resource needs, and saves a preflight plan. This milestone does not start training or modify model weights.</p>
+            <label class="field-label" for="training-dataset">Prepared dataset</label>
+            <select id="training-dataset" class="field-control"><option value="">No verified datasets</option></select>
+            <label class="field-label" for="training-model">Base model</label>
+            <select id="training-model" class="field-control"><option value="">No imported models</option></select>
+            <div class="training-fields">
+              <div><label class="field-label" for="training-epochs">Epochs</label><input id="training-epochs" class="field-control" type="number" min="1" max="10" step="1" value="1" /></div>
+              <div><label class="field-label" for="training-batch">Batch size</label><input id="training-batch" class="field-control" type="number" min="1" max="8" step="1" value="1" /></div>
+              <div><label class="field-label" for="training-sequence">Sequence length</label><select id="training-sequence" class="field-control"><option>128</option><option>256</option><option selected>512</option><option>1024</option><option>2048</option></select></div>
+              <div><label class="field-label" for="training-learning-rate">Learning rate</label><input id="training-learning-rate" class="field-control" type="number" min="0.000001" max="0.01" step="0.000001" value="0.0002" /></div>
+              <div><label class="field-label" for="training-checkpoint-interval">Checkpoint interval (steps)</label><input id="training-checkpoint-interval" class="field-control" type="number" min="1" max="100000" step="1" value="100" /></div>
+            </div>
+            <p class="muted small-note">Limits: 1–10 epochs, batch size 1–8, sequence length 128–2048, learning rate 0.000001–0.01. These are configuration bounds, not a guarantee that a future trainer supports every combination.</p>
+            <button id="create-training-plan" class="primary-button" type="button">Validate &amp; save preflight plan</button>
+            <div id="training-preflight-status" class="resource-status" role="status" aria-live="polite">Select a verified dataset and a local model to begin preflight.</div>
+          </div>
+          <div class="section-card">
+            <div class="model-heading"><div><p class="eyebrow">SAVED TRAINING PLANS</p><h2>Preflight history</h2></div><button id="refresh-training-plans" class="secondary-button" type="button">Refresh</button></div>
+            <p class="muted small-note">Plans are configuration records only. A 0% progress value means no training has run. Checkpoint preflight tests directory writability without creating or replacing a checkpoint.</p>
+            <div id="training-plan-list" class="model-list" role="status">Loading saved plans…</div>
+          </div>
+        </div>
       </section>
       <section class="content hidden" id="view-models">
         <div class="models-layout">
