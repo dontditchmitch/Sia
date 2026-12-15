@@ -17,7 +17,7 @@
 - Corrected the Rust formatting differences in the settings/storage module identified by the prior Windows and Ubuntu CI runs.
 - Settings backup recovery and cross-platform file replacement require CI/runtime verification before release.
 ### Verification
-- Formatting correction is staged for cross-platform CI validation. Rust tests and Cargo check have not yet been confirmed for this revision.
+- GitHub Actions run **49621574199** passed on Windows and Ubuntu: icon generation, Rust formatting, Rust unit tests, and Cargo check all succeeded. Frontend syntax validation also passed.
 
 ## [0.3.0] - 2026-12-15
 ### Added
