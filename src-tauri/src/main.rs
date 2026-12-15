@@ -7,6 +7,7 @@ mod model;
 mod resource;
 mod storage;
 mod system;
+mod training;
 
 #[tauri::command]
 fn inspect_system() -> system::SystemSnapshot {
@@ -48,7 +49,9 @@ fn main() {
             conversations::get_conversation,
             datasets::preview_dataset,
             datasets::prepare_dataset,
-            datasets::list_datasets
+            datasets::list_datasets,
+            training::create_training_plan,
+            training::list_training_plans
         ])
         .run(tauri::generate_context!())
         .expect("failed to run Sia desktop application");
