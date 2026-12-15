@@ -162,7 +162,18 @@ fn save_registry(root: &Path, registry: &ModelRegistry) -> Result<(), String> {
     let mut file = File::create(&temp).map_err(|e| format!("Could not create model registry: {e}"))?;
     file.write_all(&bytes).map_err(|e| format!("Could not write model registry: {e}"))?;
     file.sync_all().map_err(|e| format!("Could not flush model registry: {e}"))?;
-    fs::rename(&temp, &path).map_err(|e| format!("Could not finalize model registry: {e}"))?;
+    let backup = path.with_extension("json.bak");
+    if path.exists() {
+        fs::copy(&path, &backup).map_err(|e| format!("Could not back up model registry: {e}"))?;
+        fs::remove_file(&path).map_err(|e| format!("Could not replace model registry: {e}"))?;
+    }
+    if let Err(error) = fs::rename(&temp, &path) {
+        if backup.exists() && !path.exists() {
+            let _ = fs::copy(&backup, &path);
+        }
+        let _ = fs::remove_file(&temp);
+        return Err(format!("Could not finalize model registry: {error}"));
+    }
     Ok(())
 }
 
@@ -187,8 +198,9 @@ pub fn import(root: &Path, source: &str, display_name: Option<String>) -> Result
     fs::create_dir_all(&models_dir).map_err(|e| format!("Could not initialize models directory: {e}"))?;
     let source_name = canonical.file_name().and_then(|v| v.to_str()).ok_or("Model filename is not valid UTF-8.")?;
     let safe_name: String = source_name.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '_' }).collect();
-    let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();
-    let destination = models_dir.join(format!("{nonce}-{safe_name}"));
+    let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    let nonce = timestamp.as_nanos();
+    let destination = models_dir.join(format!("{nonce}-{}-{safe_name}", std::process::id()));
     fs::copy(&canonical, &destination).map_err(|e| format!("Could not copy model into Sia storage: {e}"))?;
     let id = format!("model-{nonce}-{}", std::process::id());
     let record = ModelRecord {
@@ -199,7 +211,7 @@ pub fn import(root: &Path, source: &str, display_name: Option<String>) -> Result
         parameter_count: parsed.parameter_count,
         file_size_bytes: file_size,
         path: destination.display().to_string(),
-        imported_at: nonce as u64,
+        imported_at: timestamp.as_millis() as u64,
     };
     let mut registry = load_registry(&root)?;
     registry.schema_version = 1;
