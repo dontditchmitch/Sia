@@ -661,6 +661,7 @@ prepareDatasetButton?.addEventListener("click", async () => {
     datasetPreviewValid = false;
     datasetPreviewPath = "";
     await refreshDatasets();
+    await refreshTrainingSources();
   } catch (error) {
     datasetPreview.textContent = "Dataset preparation failed: " + String(error);
     prepareDatasetButton.disabled = false;
@@ -675,6 +676,7 @@ void refreshDatasets();
 
 const trainingDatasetSelect = document.querySelector("#training-dataset");
 const trainingModelSelect = document.querySelector("#training-model");
+const trainingSequenceSelect = document.querySelector("#training-sequence");
 const createTrainingPlanButton = document.querySelector("#create-training-plan");
 const trainingPreflightStatus = document.querySelector("#training-preflight-status");
 const trainingPlanList = document.querySelector("#training-plan-list");
