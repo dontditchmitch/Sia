@@ -571,11 +571,16 @@ mod tests {
     }
 
     #[test]
-    fn parses_prepared_jsonl_with_multiple_turns() {
-        let bytes = br#"{"schemaVersion":1,"conversationId":"multi","messages":[{"role":"user","content":"Hi"},{"role":"assistant","content":"Hello"},{"role":"user","content":"Again?"},{"role":"assistant","content":"Again."}]}"#;
-        let parsed = parse_prepared_jsonl(bytes).unwrap();
-        assert_eq!(parsed.len(), 1);
+    fn parses_prepared_jsonl_with_multiple_turns_and_records() {
+        let first = br#"{"schemaVersion":1,"conversationId":"multi","messages":[{"role":"user","content":"Hi"},{"role":"assistant","content":"Hello"},{"role":"user","content":"Again?"},{"role":"assistant","content":"Again."}]}"#;
+        let second = br#"{"schemaVersion":1,"conversationId":"second","messages":[{"role":"user","content":"Question"},{"role":"assistant","content":"Answer"}]}"#;
+        let mut bytes = first.to_vec();
+        bytes.push(b'\\n');
+        bytes.extend_from_slice(second);
+        let parsed = parse_prepared_jsonl(&bytes).unwrap();
+        assert_eq!(parsed.len(), 2);
         assert_eq!(parsed[0].messages.len(), 4);
+        assert_eq!(parsed[1].conversation_id, "second");
     }
 
     #[test]
