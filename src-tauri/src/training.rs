@@ -256,8 +256,8 @@ fn parse_prepared_jsonl(bytes: &[u8]) -> Result<Vec<PreparedConversation>, Strin
 
     let mut conversations = Vec::new();
     let mut total_messages = 0usize;
-    for (line_index, raw_line) in bytes.split(|byte| *byte == b'\\n').enumerate() {
-        let line = raw_line.strip_suffix(b"\\r").unwrap_or(raw_line);
+    for (line_index, raw_line) in bytes.split(|byte| *byte == b'\n').enumerate() {
+        let line = raw_line.strip_suffix(b"\r").unwrap_or(raw_line);
         if line.is_empty() {
             continue;
         }
@@ -575,7 +575,7 @@ mod tests {
         let first = br#"{"schemaVersion":1,"conversationId":"multi","messages":[{"role":"user","content":"Hi"},{"role":"assistant","content":"Hello"},{"role":"user","content":"Again?"},{"role":"assistant","content":"Again."}]}"#;
         let second = br#"{"schemaVersion":1,"conversationId":"second","messages":[{"role":"user","content":"Question"},{"role":"assistant","content":"Answer"}]}"#;
         let mut bytes = first.to_vec();
-        bytes.push(b'\\n');
+        bytes.push(b'\n');
         bytes.extend_from_slice(second);
         let parsed = parse_prepared_jsonl(&bytes).unwrap();
         assert_eq!(parsed.len(), 2);
