@@ -23,9 +23,9 @@
 - The model memory estimate is heuristic and cannot guarantee that training will fit, especially on 4 GB systems. CI run 49829792371 caught one additional rustfmt layout difference in the message conversion iterator; corrected in commit 5a1cb73cc965686a3299056753ca9ee62f2dea84. A newer CI run must validate the full tokenization implementation. CI run 49830374944 found one final rustfmt expansion in the long-conversation test fixture; corrected in commit ff1ec9056b33aed123becdeb06c3e8b3ff17e783. CI run 49830087988 also caught import-list wrapping; the exact rustfmt layout is now committed in 148c3ae7f9ea31228ab3ea736af2e3d629f8eb17. CI run 49830644129 found the same required expansion for the short assistant-mask test message literals; corrected in commit d7c8fa61b0ebf962c03a81d7dc43c9609ed4bb5a.
 
 ### Verification
-- CI run **49825426930** passed frontend syntax but failed both Windows and Ubuntu at `cargo fmt --check`; Rust tests and Cargo checks were skipped. Formatting was corrected.
-- CI run **49826591335** failed before formatting because two JSONL byte delimiters were over-escaped. The delimiters were corrected and CRLF coverage was added. CI runs **49827254313** and **49827295930** then exposed additional rustfmt line-wrapping differences in the parser; these were corrected to match rustfmt in commit `a8ac7d752f8e8a6e888401a794565c65ac02a3b5`. Fresh CI is required.
-- No CI run is currently associated with the latest branch head. Parser tests, Rust compilation, dependency build, and real-model training remain unverified.
+- CI run **49830920644** for the tokenizer implementation passed frontend syntax and Windows/Ubuntu `cargo fmt --check`; Windows and Ubuntu Rust tests were still running at last poll, and Cargo checks had not started.
+- CI run **49831422194** for the latest branch head is in progress. Its frontend syntax and Rust formatting/test/Cargo results are not yet confirmed.
+- Earlier runs failed at rustfmt during iterative development; each identified formatting difference was corrected and documented. No successful Rust test result, Cargo check, real-model training, or adapter inference smoke test is claimed.
 
 ## [0.8.0] - In development
 ### Added
