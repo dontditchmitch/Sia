@@ -5,7 +5,7 @@
 - Prepared JSONL validation after manifest checksum/size verification: schema, UTF-8, conversation IDs, allowed roles, non-empty bounded message text, dataset/line/count limits, and manifest count consistency.
 - Unit coverage for multiple JSONL records/turns, missing assistant targets, unsupported roles, empty assistant content, malformed JSON, and empty data.
 ### Verification status
-- Parser implementation has not yet passed CI; latest run status must be checked before claiming Rust tests or Cargo checks pass.
+- The first parser CI attempt (**49826591335**) failed at Rust parsing because byte delimiters were over-escaped in two literals. Corrected both delimiters in commit `344e4b586e749d37142fdd006b4c07462379af7c`; fresh CI is required. No Rust tests or Cargo check have passed for the parser yet.
 
 ## [0.9.0] - In development
 ### Added / investigated
