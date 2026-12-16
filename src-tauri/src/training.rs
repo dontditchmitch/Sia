@@ -856,8 +856,14 @@ mod tests {
             schema_version: 1,
             conversation_id: "token-mask".into(),
             messages: vec![
-                PreparedMessage { role: "user".into(), content: "question".into() },
-                PreparedMessage { role: "assistant".into(), content: "answer".into() },
+                PreparedMessage {
+                    role: "user".into(),
+                    content: "question".into(),
+                },
+                PreparedMessage {
+                    role: "assistant".into(),
+                    content: "answer".into(),
+                },
             ],
         }];
         let (samples, skipped, truncated) =
