@@ -19,7 +19,7 @@
 - Harpia's `stop_after` is epoch-granular, not immediate mid-batch cancellation.
 - The adapter-to-chat bridge remains unresolved. The published `harpia-local 0.3.0` package page currently says the crate is planned and exposes no API; Sia's current `llama-rs` chat path remains GGUF-based.
 - No Harpia training call, tokenizer/template conversion, assistant loss-mask generation, training job manager, adapter export, or real-model smoke test is implemented.
-- The model memory estimate is heuristic and cannot guarantee that training will fit, especially on 4 GB systems. CI run 49829792371 caught one additional rustfmt layout difference in the message conversion iterator; corrected in commit 5a1cb73cc965686a3299056753ca9ee62f2dea84. A newer CI run must validate the full tokenization implementation.
+- The model memory estimate is heuristic and cannot guarantee that training will fit, especially on 4 GB systems. CI run 49829792371 caught one additional rustfmt layout difference in the message conversion iterator; corrected in commit 5a1cb73cc965686a3299056753ca9ee62f2dea84. A newer CI run must validate the full tokenization implementation. CI run 49830087988 also caught import-list wrapping; the exact rustfmt layout is now committed in 148c3ae7f9ea31228ab3ea736af2e3d629f8eb17.
 
 ### Verification
 - CI run **49825426930** passed frontend syntax but failed both Windows and Ubuntu at `cargo fmt --check`; Rust tests and Cargo checks were skipped. Formatting was corrected.
