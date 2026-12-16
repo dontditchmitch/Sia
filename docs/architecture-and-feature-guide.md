@@ -50,7 +50,7 @@ Sequences longer than the configured limit are left-truncated at token boundarie
 
 ### Harpia interface research
 
-The selected candidate is Harpia 0.3.0. Its public API documents `JinjaChatTemplate` rendering with assistant byte spans, a token-level loss-mask helper, and `pack::TokenizedSample` containing token IDs and a per-token loss mask. `train_lora_sft` accepts a base model directory, output directory, `LoraTrainConfig`, tokenized samples, and a callback receiving step, total steps, and loss. This establishes the intended integration boundary; it is not yet wired into Sia.
+The selected candidate is Harpia 0.3.0. Its public API documents `JinjaChatTemplate` rendering with assistant byte spans, a token-level loss-mask helper, and `pack::TokenizedSample` containing token IDs and a per-token loss mask. `train_lora_sft` accepts a base model directory, output directory, `LoraTrainConfig`, tokenized samples, and a callback receiving step, total steps, and loss. This API is now partially integrated into Sia's tokenization-preview command; the optimizer invocation and training lifecycle are not wired yet.
 
 The tokenizer and chat template must come from the selected model directory. Sia must not assume a generic ChatML or Llama 3 template if the model's own template is missing, malformed, or unsupported. Template rendering must preserve assistant-only loss spans, validate non-empty target masks, and make truncation explicit. Tokenizer/template API signatures still need direct source-level confirmation and compile-time tests before integration.
 
