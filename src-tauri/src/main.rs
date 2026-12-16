@@ -51,6 +51,8 @@ fn main() {
             datasets::prepare_dataset,
             datasets::list_datasets,
             training::inspect_training_model,
+            training::register_training_model,
+            training::list_training_models,
             training::preview_training_data,
             training::create_training_plan,
             training::list_training_plans
