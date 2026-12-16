@@ -19,8 +19,8 @@
 ### Limitations and integration boundary
 - Dependency selection is not training integration. Sia does not yet call the backend, tokenize prepared JSONL for training, execute optimizer steps, report live progress, or create Sia-managed checkpoints.
 - Harpia 0.3.0 documents Rust 1.94 as its MSRV (Candle 0.11); the CI uses latest stable Rust.
-- Harpia documents no LoRA dropout during training. Its crate overview and checkpoint-module docs conflict on optimizer-moment persistence; inspect the implementation before claiming resume guarantees.
-- PEFT adapter export does not mean the existing GGUF inference runtime can load the adapter. That bridge is not implemented.
+- Harpia's crate-level overview conflicts with its LoRA implementation: the 0.3.0 source passes configured LoRA dropout into the training decoder and saves/restores optimizer state at epoch boundaries when resume is enabled. Sia must test these behaviors against the pinned crate before exposing them as user-facing guarantees. Harpia stop_after is epoch-granular.
+- Harpia's separate harpia-local inference crate documents PEFT adapter loading for Hugging Face model directories; Sia has not added that runtime. The existing llama-rs GGUF chat path still cannot be assumed to load PEFT adapters.
 - No compile, test, model-run, or performance result is claimed for the newly added backend dependencies yet.
 
 
