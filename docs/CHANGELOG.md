@@ -1,6 +1,6 @@
 # Changelog\n\n## [0.9.0] - In development
 ### Added
-- Pinned candidate CPU LoRA SFT backend dependencies: `harpia-train 0.3.0` and `harpia-data 0.3.0` with tokenizer support.
+- Pinned candidate CPU LoRA SFT backend dependencies: `harpia-train 0.3.0` and `harpia-data 0.3.0`; the training crate itself depends on the required tokenizer library.
 - Backend compatibility research recorded: Harpia's documented Llama/Qwen2 SFT API accepts tokenized samples with assistant-only loss masks and can export PEFT adapters.
 ### Limitations and integration boundary
 - Dependency selection is not training integration. Sia does not yet call the backend, tokenize prepared JSONL for training, execute optimizer steps, report live progress, or create Sia-managed checkpoints.
