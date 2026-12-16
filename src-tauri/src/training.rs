@@ -575,6 +575,7 @@ mod tests {
         let first = br#"{"schemaVersion":1,"conversationId":"multi","messages":[{"role":"user","content":"Hi"},{"role":"assistant","content":"Hello"},{"role":"user","content":"Again?"},{"role":"assistant","content":"Again."}]}"#;
         let second = br#"{"schemaVersion":1,"conversationId":"second","messages":[{"role":"user","content":"Question"},{"role":"assistant","content":"Answer"}]}"#;
         let mut bytes = first.to_vec();
+        bytes.push(b'\r');
         bytes.push(b'\n');
         bytes.extend_from_slice(second);
         let parsed = parse_prepared_jsonl(&bytes).unwrap();
