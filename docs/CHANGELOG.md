@@ -2,45 +2,25 @@
 
 ## [0.9.0] - In development
 ### Added
-- CRLF boundary coverage for prepared JSONL parsing, in addition to LF-delimited multi-record coverage.
-- Prepared JSONL validation after manifest checksum/size verification: schema, UTF-8, conversation IDs, allowed roles, non-empty bounded message text, dataset/line/count limits, and manifest count consistency.
-- Unit coverage for multiple JSONL records/turns, missing assistant targets, unsupported roles, empty assistant content, malformed JSON, and empty data.
-### Verification status
-- The first parser CI attempt (**49826591335**) failed at Rust parsing because byte delimiters were over-escaped in two literals. Corrected both delimiters in commit `344e4b586e749d37142fdd006b4c07462379af7c`; fresh CI is required. No Rust tests or Cargo check have passed for the parser yet.
+- Pinned candidate CPU LoRA SFT and data dependencies: `harpia-train 0.3.0` and `harpia-data 0.3.0`.
+- Read-only Hugging Face training-model inspection for Llama/Qwen2 causal-LM directories with tokenizer metadata and safetensors shards.
+- Conservative CPU fine-tuning memory estimate checked against the selected resource profile and currently available memory.
+- Prepared JSONL parser wired into dataset preflight after manifest checksum/size verification. It validates schema version, UTF-8, conversation IDs, user/assistant roles, non-empty bounded message text, dataset/line/count caps, and manifest count consistency.
+- Parser tests for multiple records and turns, CRLF boundaries, missing assistant targets, unsupported roles, empty assistant content, malformed JSON, and empty input.
+- Updated README, architecture guide, changelog, and the 0.9.0 update dump as the branch evolved.
 
-## [0.9.0] - In development
-### Added / investigated
-- Confirmed the prepared dataset JSONL contract: one object per line with `schemaVersion`, `conversationId`, and ordered `messages[{role, content}]` entries for user/assistant turns.
-- Verified Harpia 0.3.0 public API documentation for Jinja chat-template rendering, assistant spans, token-level loss masks, tokenized samples, and `train_lora_sft` progress callback shape.
-- Corrected remaining rustfmt differences in `training.rs` after CI exposed them.
-### Verification status
-- CI run **49825426930**: frontend syntax passed; Windows and Ubuntu Rust jobs failed at `cargo fmt --check`. Rust tests and Cargo check were skipped. The failing diff was limited to whitespace and line wrapping in the newly added training-model inspection code.
-- Formatting correction pushed in commit `5eb709697b7f2c04994252981c16857e5cf019f0`; fresh CI is still required.
-### Limitations
-- No dataset tokenization, training invocation, adapter export, Sia checkpoint lifecycle, or real-model smoke test is implemented or verified.
-- Harpia's public docs show a discrepancy between its crate overview (optimizer moments not checkpointed) and checkpoint-module summary (optimizer state included); Sia will not promise optimizer-state resume until the 0.3.0 implementation is inspected and tested.
+### Backend findings and limitations
+- Harpia documents Llama/Qwen2 decoder SFT using tokenized samples with assistant-only loss masks and a progress callback.
+- Source inspection of Harpia 0.3.0 LoRA implementation shows configured LoRA dropout is passed into the training decoder and optimizer state is saved/restored at epoch boundaries. This conflicts with the crate-level overview, so Sia needs dependency-level regression tests before exposing guarantees.
+- Harpia's `stop_after` is epoch-granular, not immediate mid-batch cancellation.
+- The adapter-to-chat bridge remains unresolved. The published `harpia-local 0.3.0` package page currently says the crate is planned and exposes no API; Sia's current `llama-rs` chat path remains GGUF-based.
+- No Harpia training call, tokenizer/template conversion, assistant loss-mask generation, training job manager, adapter export, or real-model smoke test is implemented.
+- The model memory estimate is heuristic and cannot guarantee that training will fit, especially on 4 GB systems.
 
-
-### Added
-- Pinned candidate CPU LoRA SFT backend dependencies: `harpia-train 0.3.0` and `harpia-data 0.3.0`; the training crate itself depends on the required tokenizer library.
-- Backend compatibility research recorded: Harpia's documented Llama/Qwen2 SFT API accepts tokenized samples with assistant-only loss masks and can export PEFT adapters.
-### Limitations and integration boundary
-- Dependency selection is not training integration. Sia does not yet call the backend, tokenize prepared JSONL for training, execute optimizer steps, report live progress, or create Sia-managed checkpoints.
-- Harpia 0.3.0 documents Rust 1.94 as its MSRV (Candle 0.11); the CI uses latest stable Rust.
-- Harpia's crate-level overview conflicts with its LoRA implementation: the 0.3.0 source passes configured LoRA dropout into the training decoder and saves/restores optimizer state at epoch boundaries when resume is enabled. Sia must test these behaviors against the pinned crate before exposing them as user-facing guarantees. Harpia stop_after is epoch-granular.
-- The adapter-to-chat bridge remains unresolved: the harpia-local 0.3.0 package page currently describes that crate as planned with no API, despite indexed API pages. Sia has not integrated an adapter-capable inference runtime; the existing llama-rs chat path remains GGUF-based.
-- No compile, test, model-run, or performance result is claimed for the newly added backend dependencies yet.
-
-
-### Added
-- Separate Hugging Face training-model directory inspection for Llama and Qwen2 causal language models, requiring tokenizer metadata and safetensors weights.
-- Conservative CPU fine-tuning memory gate that compares the estimate with both the selected profile budget and currently available memory.
-- Training-model inspection is read-only and keeps Hugging Face training inputs separate from the GGUF inference library.
-### Limitations
-- This step does not execute LoRA training, tokenize prepared JSONL, create adapters, stream training progress, or produce checkpoints. The pre-existing training-plan flow remains preflight-only.
-- The memory estimate is heuristic and cannot guarantee that a run will fit.
-
-
+### Verification
+- CI run **49825426930** passed frontend syntax but failed both Windows and Ubuntu at `cargo fmt --check`; Rust tests and Cargo checks were skipped. Formatting was corrected.
+- CI run **49826591335** failed before formatting because two JSONL byte delimiters were over-escaped. The delimiters were corrected and CRLF coverage was added.
+- No CI run is currently associated with the latest branch head. Parser tests, Rust compilation, dependency build, and real-model training remain unverified.
 
 ## [0.8.0] - In development
 ### Added
