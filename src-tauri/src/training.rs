@@ -404,14 +404,18 @@ fn tokenize_prepared_conversations(
     let mut total_tokens = 0usize;
 
     for conversation in conversations {
-        let messages: Vec<Message> = conversation.messages.iter().map(|message| {
-            let role = match message.role.as_str() {
-                "user" => Role::User,
-                "assistant" => Role::Assistant,
-                _ => unreachable!("prepared JSONL parser rejects other roles"),
-            };
-            Message::new(role, message.content.clone())
-        }).collect();
+        let messages: Vec<Message> = conversation
+            .messages
+            .iter()
+            .map(|message| {
+                let role = match message.role.as_str() {
+                    "user" => Role::User,
+                    "assistant" => Role::Assistant,
+                    _ => unreachable!("prepared JSONL parser rejects other roles"),
+                };
+                Message::new(role, message.content.clone())
+            })
+            .collect();
 
         let rendered = template.render_with_spans(&messages).map_err(|e| {
             format!(
