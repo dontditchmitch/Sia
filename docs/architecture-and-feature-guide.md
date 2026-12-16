@@ -46,7 +46,7 @@ The tokenizer and chat template must come from the selected model directory. Sia
 
 ### Checkpoint and inference boundary
 
-Harpia's crate overview says optimizer moments are not checkpointed, while the checkpoint module describes persisted optimizer moments and loop state. This discrepancy remains open pending source inspection and an actual interrupted/resumed run. LoRA dropout is documented as unsupported. PEFT adapter export does not imply compatibility with Sia's current `llama-rs` GGUF chat runtime; an adapter-capable inference path or a validated merge/conversion workflow is separate work.
+Source inspection of Harpia 0.3.0's `lora.rs` shows `Run::end_epoch` passing the optimizer to checkpoint save and `Run::resume` restoring it through checkpoint load; the training decoder also receives the configured LoRA dropout and is placed in training mode. This conflicts with the crate-level overview text, which appears stale. Sia must verify the behavior with dependency-level regression tests and a real interrupted/resumed run before making it a user-facing guarantee. Harpia's `stop_after` stops at an epoch boundary, not immediately in the middle of a batch. Harpia's separate `harpia-local` crate documents loading PEFT adapters from Hugging Face model directories, but Sia has not added this crate. The current `llama-rs` GGUF chat runtime is still separate and cannot be assumed to load those adapters.
 
 ### CI status for this branch
 
