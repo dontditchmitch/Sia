@@ -20,7 +20,7 @@
 
 ### Verification
 - CI run **49825426930** passed frontend syntax but failed both Windows and Ubuntu at `cargo fmt --check`; Rust tests and Cargo checks were skipped. Formatting was corrected.
-- CI run **49826591335** failed before formatting because two JSONL byte delimiters were over-escaped. The delimiters were corrected and CRLF coverage was added.
+- CI run **49826591335** failed before formatting because two JSONL byte delimiters were over-escaped. The delimiters were corrected and CRLF coverage was added. CI runs **49827254313** and **49827295930** then exposed additional rustfmt line-wrapping differences in the parser; these were corrected to match rustfmt in commit `a8ac7d752f8e8a6e888401a794565c65ac02a3b5`. Fresh CI is required.
 - No CI run is currently associated with the latest branch head. Parser tests, Rust compilation, dependency build, and real-model training remain unverified.
 
 ## [0.8.0] - In development
