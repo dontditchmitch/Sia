@@ -878,8 +878,14 @@ mod tests {
             schema_version: 1,
             conversation_id: "truncated".into(),
             messages: vec![
-                PreparedMessage { role: "user".into(), content: long_question },
-                PreparedMessage { role: "assistant".into(), content: "answer".into() },
+                PreparedMessage {
+                    role: "user".into(),
+                    content: long_question,
+                },
+                PreparedMessage {
+                    role: "assistant".into(),
+                    content: "answer".into(),
+                },
             ],
         }];
         let (samples, skipped, truncated) =
