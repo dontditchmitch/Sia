@@ -38,6 +38,10 @@ Sia is a lightweight, local-first desktop application for creating, training, ma
 
 The existing dataset preparer writes one JSON object per line. Each object contains `schemaVersion: 1`, `conversationId`, and `messages`, an ordered array of `{ role, content }` objects. Only non-empty user and assistant messages survive normalization; other roles and empty messages are skipped with warnings. Each retained conversation must contain at least one user and one assistant message. The source and prepared JSONL are checksum-verified by the dataset manifest before training preflight.
 
+### Prepared JSONL integrity and shape validation
+
+Before a training plan is created, Sia now re-reads the prepared JSONL only after checking the source and prepared manifest checksums and byte lengths. The parser enforces schema version 1, UTF-8 records, bounded dataset/line/message sizes, valid conversation IDs, non-empty user/assistant messages, and at least one message from each role per conversation. It also compares parsed conversation and message totals with the manifest. This prevents a checksum-valid but structurally malformed prepared file from entering the future tokenizer stage. It does not yet tokenize text or create assistant loss masks.
+
 ### Harpia interface research
 
 The selected candidate is Harpia 0.3.0. Its public API documents `JinjaChatTemplate` rendering with assistant byte spans, a token-level loss-mask helper, and `pack::TokenizedSample` containing token IDs and a per-token loss mask. `train_lora_sft` accepts a base model directory, output directory, `LoraTrainConfig`, tokenized samples, and a callback receiving step, total steps, and loss. This establishes the intended integration boundary; it is not yet wired into Sia.
