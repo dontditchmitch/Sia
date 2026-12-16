@@ -1,4 +1,18 @@
-# Changelog\n\n## [0.9.0] - In development
+# Changelog
+
+## [0.9.0] - In development
+### Added / investigated
+- Confirmed the prepared dataset JSONL contract: one object per line with `schemaVersion`, `conversationId`, and ordered `messages[{role, content}]` entries for user/assistant turns.
+- Verified Harpia 0.3.0 public API documentation for Jinja chat-template rendering, assistant spans, token-level loss masks, tokenized samples, and `train_lora_sft` progress callback shape.
+- Corrected remaining rustfmt differences in `training.rs` after CI exposed them.
+### Verification status
+- CI run **49825426930**: frontend syntax passed; Windows and Ubuntu Rust jobs failed at `cargo fmt --check`. Rust tests and Cargo check were skipped. The failing diff was limited to whitespace and line wrapping in the newly added training-model inspection code.
+- Formatting correction pushed in commit `5eb709697b7f2c04994252981c16857e5cf019f0`; fresh CI is still required.
+### Limitations
+- No dataset tokenization, training invocation, adapter export, Sia checkpoint lifecycle, or real-model smoke test is implemented or verified.
+- Harpia's public docs show a discrepancy between its crate overview (optimizer moments not checkpointed) and checkpoint-module summary (optimizer state included); Sia will not promise optimizer-state resume until the 0.3.0 implementation is inspected and tested.
+
+
 ### Added
 - Pinned candidate CPU LoRA SFT backend dependencies: `harpia-train 0.3.0` and `harpia-data 0.3.0`; the training crate itself depends on the required tokenizer library.
 - Backend compatibility research recorded: Harpia's documented Llama/Qwen2 SFT API accepts tokenized samples with assistant-only loss masks and can export PEFT adapters.
@@ -9,7 +23,16 @@
 - PEFT adapter export does not mean the existing GGUF inference runtime can load the adapter. That bridge is not implemented.
 - No compile, test, model-run, or performance result is claimed for the newly added backend dependencies yet.
 
-\n### Added\n- Separate Hugging Face training-model directory inspection for Llama and Qwen2 causal language models, requiring tokenizer metadata and safetensors weights.\n- Conservative CPU fine-tuning memory gate that compares the estimate with both the selected profile budget and currently available memory.\n- Training-model inspection is read-only and keeps Hugging Face training inputs separate from the GGUF inference library.\n### Limitations\n- This step does not execute LoRA training, tokenize prepared JSONL, create adapters, stream training progress, or produce checkpoints. The pre-existing training-plan flow remains preflight-only.\n- The memory estimate is heuristic and cannot guarantee that a run will fit.\n\n
+
+### Added
+- Separate Hugging Face training-model directory inspection for Llama and Qwen2 causal language models, requiring tokenizer metadata and safetensors weights.
+- Conservative CPU fine-tuning memory gate that compares the estimate with both the selected profile budget and currently available memory.
+- Training-model inspection is read-only and keeps Hugging Face training inputs separate from the GGUF inference library.
+### Limitations
+- This step does not execute LoRA training, tokenize prepared JSONL, create adapters, stream training progress, or produce checkpoints. The pre-existing training-plan flow remains preflight-only.
+- The memory estimate is heuristic and cannot guarantee that a run will fit.
+
+
 
 ## [0.8.0] - In development
 ### Added
