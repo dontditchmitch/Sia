@@ -701,7 +701,7 @@ async function refreshTrainingSources() {
   try {
     const [datasets, models] = await Promise.all([
       invoke("list_datasets"),
-      invoke("list_models"),
+      invoke("list_training_models"),
     ]);
     const verified = datasets.filter(item => item.integrityValid);
     fillTrainingSelect(
@@ -713,7 +713,7 @@ async function refreshTrainingSources() {
     fillTrainingSelect(
       trainingModelSelect,
       models,
-      models.length ? "Choose an imported model" : "No imported models",
+      models.length ? "Choose a registered Hugging Face model" : "No registered training models",
       item => `${item.name} · ${item.architecture} · ${formatBytes(item.fileSizeBytes)}`,
     );
   } catch (error) {
@@ -910,6 +910,31 @@ inspectTrainingModelButton?.addEventListener("click", async () => {
     trainingModelInspection.textContent = "Training model inspection failed: " + String(error);
   } finally {
     inspectTrainingModelButton.disabled = false;
+  }
+});
+
+const registerTrainingModelButton = document.querySelector("#register-training-model");
+registerTrainingModelButton?.addEventListener("click", async () => {
+  const path = document.querySelector("#training-model-directory").value.trim();
+  if (!path) {
+    trainingModelInspection.textContent = "Inspect a Hugging Face model directory before registering it.";
+    return;
+  }
+  const name = window.prompt("Name this training model (optional):", "");
+  if (name === null) return;
+  registerTrainingModelButton.disabled = true;
+  trainingModelInspection.textContent = "Revalidating model files and adding the directory to the local training library…";
+  try {
+    const record = await invoke("register_training_model", {
+      path, name, profile: profileSelect.value,
+    });
+    trainingModelInspection.textContent = `Registered ${record.name} (${record.architecture}). Training plans will now validate this Hugging Face directory independently of GGUF chat models.`;
+    await refreshTrainingSources();
+    trainingModelSelect.value = record.id;
+  } catch (error) {
+    trainingModelInspection.textContent = "Could not register training model: " + String(error);
+  } finally {
+    registerTrainingModelButton.disabled = false;
   }
 });
 
