@@ -527,13 +527,25 @@ pub fn inspect_training_model(path: String, profile: String) -> Result<TrainingM
     let config_bytes = fs::read(&config_path).map_err(|e| format!("Could not read config.json: {e}"))?;
     let config: serde_json::Value = serde_json::from_slice(&config_bytes)
         .map_err(|e| format!("config.json is invalid: {e}"))?;
-    let model_type = config.get("model_type").and_then(|v| v.as_str())
-        .ok_or("config.json does not declare model_type.")?.to_ascii_lowercase();
-    let architectures = config.get("architectures").and_then(|v| v.as_array())
-        .map(|items| items.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect::<Vec<_>>())
+    let model_type = config
+        .get("model_type")
+        .and_then(|v| v.as_str())
+        .ok_or("config.json does not declare model_type.")?
+        .to_ascii_lowercase();
+    let architectures = config
+        .get("architectures")
+        .and_then(|v| v.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect::<Vec<_>>()
+        })
         .unwrap_or_default();
     let supported = matches!(model_type.as_str(), "llama" | "qwen2")
-        && architectures.iter().any(|name| name.contains("ForCausalLM"));
+        && architectures
+            .iter()
+            .any(|name| name.contains("ForCausalLM"));
     if !supported {
         return Err(format!(
             "Unsupported training architecture '{model_type}'. This trainer path currently accepts Llama or Qwen2 causal language models only."
@@ -544,37 +556,51 @@ pub fn inspect_training_model(path: String, profile: String) -> Result<TrainingM
         let metadata = fs::metadata(model_dir.join(required))
             .map_err(|_| format!("Training model directory is missing {required}."))?;
         if !metadata.is_file() || metadata.len() == 0 || metadata.len() > 64 * 1024 * 1024 {
-            return Err(format!("{required} must be a non-empty regular file no larger than 64 MiB."));
+            return Err(format!(
+                "{required} must be a non-empty regular file no larger than 64 MiB."
+            ));
         }
     }
 
     let mut tensor_file_count = 0usize;
     let mut tensor_bytes = 0u64;
-    for entry in fs::read_dir(&model_dir).map_err(|e| format!("Could not list model directory: {e}"))? {
+    for entry in
+        fs::read_dir(&model_dir).map_err(|e| format!("Could not list model directory: {e}"))?
+    {
         let entry = entry.map_err(|e| e.to_string())?;
         let file_type = entry.file_type().map_err(|e| e.to_string())?;
         if file_type.is_file()
             && entry.path().extension().and_then(|v| v.to_str()) == Some("safetensors")
         {
             let size = entry.metadata().map_err(|e| e.to_string())?.len();
-            if size == 0 { return Err("A safetensors shard is empty.".into()); }
+            if size == 0 {
+                return Err("A safetensors shard is empty.".into());
+            }
             tensor_file_count += 1;
-            tensor_bytes = tensor_bytes.checked_add(size)
+            tensor_bytes = tensor_bytes
+                .checked_add(size)
                 .ok_or("Combined safetensors size exceeds supported limits.")?;
         }
     }
     if tensor_file_count == 0 {
-        return Err("Training model directory contains no top-level .safetensors weight files.".into());
+        return Err(
+            "Training model directory contains no top-level .safetensors weight files.".into(),
+        );
     }
 
     let tokenizer_bytes = ["tokenizer.json", "tokenizer_config.json"]
         .iter()
-        .map(|name| fs::metadata(model_dir.join(name)).map(|m| m.len()).unwrap_or(0))
+        .map(|name| {
+            fs::metadata(model_dir.join(name))
+                .map(|m| m.len())
+                .unwrap_or(0)
+        })
         .sum();
     // Harpia materializes base weights in FP32. This conservative multiplier
     // accounts for conversion plus activations/optimizer overhead; it is a gate,
     // not a promise of successful training.
-    let estimated_training_memory_bytes = tensor_bytes.saturating_mul(3)
+    let estimated_training_memory_bytes = tensor_bytes
+        .saturating_mul(3)
         .saturating_add(1536 * 1024 * 1024);
     let resource = crate::resource::inspect(&profile);
     let likely_to_fit = estimated_training_memory_bytes <= resource.safe_memory_budget_bytes
