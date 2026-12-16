@@ -486,7 +486,6 @@ mod tests {
     }
 }
 
-
 /// A Hugging Face model directory accepted as a future LoRA training input.
 /// This inspection never imports, copies, opens for writing, or modifies model files.
 #[derive(Debug, Clone, Serialize)]
@@ -507,7 +506,10 @@ pub struct TrainingModelInspection {
 }
 
 #[tauri::command]
-pub fn inspect_training_model(path: String, profile: String) -> Result<TrainingModelInspection, String> {
+pub fn inspect_training_model(
+    path: String,
+    profile: String,
+) -> Result<TrainingModelInspection, String> {
     if !valid_profile(&profile) {
         return Err("Resource profile must be efficiency, balanced, or performance.".into());
     }
@@ -524,7 +526,8 @@ pub fn inspect_training_model(path: String, profile: String) -> Result<TrainingM
     if !config_meta.is_file() || config_meta.len() > 2 * 1024 * 1024 {
         return Err("config.json must be a regular file no larger than 2 MiB.".into());
     }
-    let config_bytes = fs::read(&config_path).map_err(|e| format!("Could not read config.json: {e}"))?;
+    let config_bytes =
+        fs::read(&config_path).map_err(|e| format!("Could not read config.json: {e}"))?;
     let config: serde_json::Value = serde_json::from_slice(&config_bytes)
         .map_err(|e| format!("config.json is invalid: {e}"))?;
     let model_type = config
