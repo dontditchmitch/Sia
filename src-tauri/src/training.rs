@@ -1,5 +1,5 @@
 use harpia_core::{traits::{ChatTemplate, Tokenizer}, types::{Message, Role}};
-use harpia_data::{pack::TokenizedSample, template::{JinjaChatTemplate, loss_mask}, tokenize::HfTokenizer};
+use harpia_data::{pack::TokenizedSample, template::{JinjaChatTemplate, PLAIN, loss_mask}, tokenize::HfTokenizer};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -829,6 +829,60 @@ mod tests {
         assert!(parse_prepared_jsonl(b"").is_err());
     }
 
+    fn tiny_training_tokenizer() -> HfTokenizer {
+        let json = r#"{
+          "version": "1.0", "truncation": null, "padding": null,
+          "added_tokens": [{"id": 0, "content": "[UNK]", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": true}],
+          "normalizer": {"type": "Lowercase"},
+          "pre_tokenizer": {"type": "Whitespace"},
+          "post_processor": null, "decoder": null,
+          "model": {"type": "WordLevel", "vocab": {"[UNK]": 0, "question": 1, "answer": 2}, "unk_token": "[UNK]"}
+        }"#;
+        HfTokenizer::from_bytes(json.as_bytes()).unwrap()
+    }
+
+    #[test]
+    fn tokenization_masks_assistant_spans_only() {
+        let tokenizer = tiny_training_tokenizer();
+        let template = JinjaChatTemplate::new(PLAIN, "", "").unwrap();
+        let conversations = vec![PreparedConversation {
+            schema_version: 1,
+            conversation_id: "token-mask".into(),
+            messages: vec![
+                PreparedMessage { role: "user".into(), content: "question".into() },
+                PreparedMessage { role: "assistant".into(), content: "answer".into() },
+            ],
+        }];
+        let (samples, skipped, truncated) =
+            tokenize_prepared_conversations(&conversations, &tokenizer, &template, 128).unwrap();
+        assert_eq!(samples.len(), 1);
+        assert_eq!(skipped, 0);
+        assert_eq!(truncated, 0);
+        assert!(samples[0].loss_mask.iter().skip(1).any(|target| *target));
+        assert!(samples[0].loss_mask.iter().any(|target| !*target));
+    }
+
+    #[test]
+    fn tokenization_left_truncation_retains_assistant_targets() {
+        let tokenizer = tiny_training_tokenizer();
+        let template = JinjaChatTemplate::new(PLAIN, "", "").unwrap();
+        let long_question = vec!["question"; 180].join(" ");
+        let conversations = vec![PreparedConversation {
+            schema_version: 1,
+            conversation_id: "truncated".into(),
+            messages: vec![
+                PreparedMessage { role: "user".into(), content: long_question },
+                PreparedMessage { role: "assistant".into(), content: "answer".into() },
+            ],
+        }];
+        let (samples, skipped, truncated) =
+            tokenize_prepared_conversations(&conversations, &tokenizer, &template, 128).unwrap();
+        assert_eq!(samples.len(), 1);
+        assert_eq!(skipped, 0);
+        assert_eq!(truncated, 1);
+        assert_eq!(samples[0].ids.len(), 128);
+        assert!(samples[0].loss_mask.iter().skip(1).any(|target| *target));
+    }
     #[test]
     fn checksum_matches_fnv1a_reference() {
         assert_eq!(checksum(b"abc"), "e71fa2190541574b");
