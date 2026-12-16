@@ -701,7 +701,7 @@ async function refreshTrainingSources() {
   try {
     const [datasets, models] = await Promise.all([
       invoke("list_datasets"),
-      invoke("list_models"),
+      invoke("list_training_models"),
     ]);
     const verified = datasets.filter(item => item.integrityValid);
     fillTrainingSelect(
@@ -713,7 +713,7 @@ async function refreshTrainingSources() {
     fillTrainingSelect(
       trainingModelSelect,
       models,
-      models.length ? "Choose an imported model" : "No imported models",
+      models.length ? "Choose a registered Hugging Face model" : "No registered training models",
       item => `${item.name} · ${item.architecture} · ${formatBytes(item.fileSizeBytes)}`,
     );
   } catch (error) {
@@ -862,3 +862,130 @@ document.querySelector("#refresh-training-plans")?.addEventListener("click", ref
 document.querySelector("#refresh-training-inputs")?.addEventListener("click", refreshTrainingSources);
 void refreshTrainingSources();
 void refreshTrainingPlans();
+
+
+const inspectTrainingModelButton = document.querySelector("#inspect-training-model");
+const trainingModelInspection = document.querySelector("#training-model-inspection");
+inspectTrainingModelButton?.addEventListener("click", async () => {
+  const path = document.querySelector("#training-model-directory").value.trim();
+  if (!path) {
+    trainingModelInspection.textContent = "Enter the full path to a Hugging Face model directory.";
+    return;
+  }
+  inspectTrainingModelButton.disabled = true;
+  trainingModelInspection.textContent = "Checking architecture, tokenizer files, safetensors weights, and available memory…";
+  try {
+    const result = await invoke("inspect_training_model", { path, profile: profileSelect.value });
+    trainingModelInspection.replaceChildren();
+    const heading = document.createElement("strong");
+    heading.className = result.likelyToFit ? "fit-positive" : "fit-warning";
+    heading.textContent = result.likelyToFit ? "Supported model · within estimated memory budget" : "Supported architecture · blocked by memory estimate";
+    trainingModelInspection.append(heading);
+    for (const [label, value] of [
+      ["Architecture", result.modelType + (result.architectures.length ? " · " + result.architectures.join(", ") : "")],
+      ["Safetensors shards", String(result.tensorFileCount)],
+      ["Weight files", formatBytes(result.tensorBytes)],
+      ["Tokenizer files", formatBytes(result.tokenizerBytes)],
+      ["Estimated CPU training memory", formatBytes(result.estimatedTrainingMemoryBytes)],
+      ["Safe memory budget", formatBytes(result.safeMemoryBudgetBytes)],
+      ["Available memory", formatBytes(result.availableMemoryBytes)],
+      ["Directory", result.path],
+    ]) {
+      const row = document.createElement("div");
+      row.className = "hardware-row";
+      const key = document.createElement("span");
+      key.textContent = label;
+      const detail = document.createElement("strong");
+      detail.textContent = value;
+      row.append(key, detail);
+      trainingModelInspection.append(row);
+    }
+    for (const warningText of result.warnings) {
+      const warning = document.createElement("p");
+      warning.className = "muted small-note";
+      warning.textContent = warningText;
+      trainingModelInspection.append(warning);
+    }
+  } catch (error) {
+    trainingModelInspection.textContent = "Training model inspection failed: " + String(error);
+  } finally {
+    inspectTrainingModelButton.disabled = false;
+  }
+});
+
+const registerTrainingModelButton = document.querySelector("#register-training-model");
+registerTrainingModelButton?.addEventListener("click", async () => {
+  const path = document.querySelector("#training-model-directory").value.trim();
+  if (!path) {
+    trainingModelInspection.textContent = "Inspect a Hugging Face model directory before registering it.";
+    return;
+  }
+  const name = window.prompt("Name this training model (optional):", "");
+  if (name === null) return;
+  registerTrainingModelButton.disabled = true;
+  trainingModelInspection.textContent = "Revalidating model files and adding the directory to the local training library…";
+  try {
+    const record = await invoke("register_training_model", {
+      path, name, profile: profileSelect.value,
+    });
+    trainingModelInspection.textContent = `Registered ${record.name} (${record.architecture}). Training plans will now validate this Hugging Face directory independently of GGUF chat models.`;
+    await refreshTrainingSources();
+    trainingModelSelect.value = record.id;
+  } catch (error) {
+    trainingModelInspection.textContent = "Could not register training model: " + String(error);
+  } finally {
+    registerTrainingModelButton.disabled = false;
+  }
+});
+
+const previewTrainingDataButton = document.querySelector("#preview-training-data");
+const trainingDataPreview = document.querySelector("#training-data-preview");
+previewTrainingDataButton?.addEventListener("click", async () => {
+  const datasetId = trainingDatasetSelect.value;
+  const modelPath = document.querySelector("#training-model-directory").value.trim();
+  const sequenceLength = Number(trainingSequenceSelect.value);
+  if (!datasetId || !modelPath) {
+    trainingDataPreview.textContent = "Choose a prepared dataset and enter a Hugging Face model directory first.";
+    return;
+  }
+  previewTrainingDataButton.disabled = true;
+  trainingDataPreview.textContent = "Loading the model tokenizer and chat template, then building assistant-only token masks…";
+  try {
+    const result = await invoke("preview_training_data", { datasetId, modelPath, sequenceLength });
+    trainingDataPreview.replaceChildren();
+    const heading = document.createElement("strong");
+    heading.className = "fit-positive";
+    heading.textContent = "Tokenization preview completed";
+    trainingDataPreview.append(heading);
+    for (const [label, value] of [
+      ["Conversations", result.conversations.toLocaleString()],
+      ["Training samples", result.tokenizedSamples.toLocaleString()],
+      ["Assistant target tokens", result.trainableTokens.toLocaleString()],
+      ["Total retained tokens", result.totalTokens.toLocaleString()],
+      ["Truncated conversations", result.truncatedSamples.toLocaleString()],
+      ["Skipped without targets", result.skippedWithoutTargets.toLocaleString()],
+      ["Tokenizer vocabulary", result.tokenizerVocabSize.toLocaleString()],
+      ["Chat template", result.templateSource],
+      ["Sequence length", String(result.sequenceLength)],
+    ]) {
+      const row = document.createElement("div");
+      row.className = "hardware-row";
+      const key = document.createElement("span");
+      key.textContent = label;
+      const detail = document.createElement("strong");
+      detail.textContent = value;
+      row.append(key, detail);
+      trainingDataPreview.append(row);
+    }
+    for (const warningText of result.warnings) {
+      const note = document.createElement("p");
+      note.className = "muted small-note";
+      note.textContent = warningText;
+      trainingDataPreview.append(note);
+    }
+  } catch (error) {
+    trainingDataPreview.textContent = "Training-data tokenization preview failed: " + String(error);
+  } finally {
+    previewTrainingDataButton.disabled = false;
+  }
+});

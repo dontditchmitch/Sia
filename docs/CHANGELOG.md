@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.9.0] - In development
+### Added
+- Separate local Hugging Face training-model registry at `training/models.json`; GGUF inference registry remains unchanged.
+- Register and list Llama/Qwen2 causal-LM model directories after revalidating config, tokenizer metadata, safetensors shards, and resource estimates.
+- Training preflight now resolves the selected base model from the HF training registry and rejects GGUF-only model IDs; model weight size is rechecked against registration.
+- Training workspace base-model selector now lists registered HF training models, with an explicit Add to training library action.
+### Changed
+- Training model registrations reference canonical local directories without copying or modifying large model files. Moving/deleting the source directory invalidates the registration.
+- Model-aware training-data tokenization preview using the selected HF tokenizer and model-provided Jinja chat template, with assistant-only loss masks, explicit left truncation, and sample/token safety caps.
+- Tauri command and Training UI action to preview token counts, trainable assistant tokens, skipped samples, and truncations.
+- Tokenization preview now consumes the exact verified in-memory dataset snapshot, avoiding a second read after checksum validation.
+- Added tokenizer regression tests proving assistant-only loss masks and that left truncation retains assistant targets.
+- Pinned candidate CPU LoRA SFT and data dependencies: `harpia-train 0.3.0` and `harpia-data 0.3.0`.
+- Read-only Hugging Face training-model inspection for Llama/Qwen2 causal-LM directories with tokenizer metadata and safetensors shards.
+- Conservative CPU fine-tuning memory estimate checked against the selected resource profile and currently available memory.
+- Prepared JSONL parser wired into dataset preflight after manifest checksum/size verification. It validates schema version, UTF-8, conversation IDs, user/assistant roles, non-empty bounded message text, dataset/line/count caps, and manifest count consistency.
+- Dataset source/prepared artifact sizes are checked against manifest metadata and hard byte caps before reading the files into memory.
+- Parser tests for multiple records and turns, CRLF boundaries, missing assistant targets, unsupported roles, empty assistant content, malformed JSON, and empty input.
+- Updated README, architecture guide, changelog, and the 0.9.0 update dump as the branch evolved.
+
+### Backend findings and limitations
+- Harpia documents Llama/Qwen2 decoder SFT using tokenized samples with assistant-only loss masks and a progress callback.
+- Source inspection of Harpia 0.3.0 LoRA implementation shows configured LoRA dropout is passed into the training decoder and optimizer state is saved/restored at epoch boundaries. This conflicts with the crate-level overview, so Sia needs dependency-level regression tests before exposing guarantees.
+- Harpia's `stop_after` is epoch-granular, not immediate mid-batch cancellation.
+- Harpia 0.3.0 exposes `harpia_local::TextGenerator::load_with_adapter` to merge PEFT adapters into Hugging Face Llama/Qwen2 model directories. Sia has not integrated this runtime; the existing `llama-rs` chat path remains GGUF-based.
+- No Harpia training invocation, persistent token cache, training job manager, adapter export, or real-model smoke test is implemented. Tokenizer/template rendering and assistant-only loss-mask generation exist in preview mode only.
+- The model memory estimate is heuristic and cannot guarantee that training will fit, especially on 4 GB systems. CI run 49829792371 caught one additional rustfmt layout difference in the message conversion iterator; corrected in commit 5a1cb73cc965686a3299056753ca9ee62f2dea84. A newer CI run must validate the full tokenization implementation. CI run 49830374944 found one final rustfmt expansion in the long-conversation test fixture; corrected in commit ff1ec9056b33aed123becdeb06c3e8b3ff17e783. CI run 49830087988 also caught import-list wrapping; the exact rustfmt layout is now committed in 148c3ae7f9ea31228ab3ea736af2e3d629f8eb17. CI run 49830644129 found the same required expansion for the short assistant-mask test message literals; corrected in commit d7c8fa61b0ebf962c03a81d7dc43c9609ed4bb5a.
+
+### Verification
+- CI run **49830920644** for the tokenizer implementation passed frontend syntax and Windows/Ubuntu `cargo fmt --check`; Windows and Ubuntu Rust tests were still running at last poll, and Cargo checks had not started.
+- CI run **49831422194** for the latest branch head is in progress. Its frontend syntax and Rust formatting/test/Cargo results are not yet confirmed.
+- Earlier runs failed at rustfmt during iterative development; each identified formatting difference was corrected and documented. No successful Rust test result, Cargo check, real-model training, or adapter inference smoke test is claimed.
+
 ## [0.8.0] - In development
 ### Added
 - Training workspace for selecting an integrity-verified prepared dataset and a locally managed GGUF base model.

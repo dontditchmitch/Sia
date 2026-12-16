@@ -2,7 +2,7 @@
 
 Sia is a lightweight, local-first desktop application for creating, training, managing, and chatting with small language models.
 
-## Current status — 0.8.0 development
+## Current status — 0.9.0 development
 
 Implemented foundations: Tauri 2/Rust desktop shell; on-demand OS/CPU/memory/storage inventory; Efficiency, Balanced, and Performance resource-planning profiles; advisory memory and CPU estimates; persistent local settings; OS-specific app-data folders; local GGUF v2/v3 import and metadata registry.
 
@@ -13,6 +13,34 @@ Implemented in 0.6.1: persistent local conversation transcripts, history selecti
 PR #4, which introduced persistent conversations, is merged into `main` (merge commit `f6f76c06dbb3b73c377dce76039b9ba4ce389ad6`). Saved transcript display and optional context restoration are separate: when enabled, the latest whole turns are included in a clearly marked reference transcript in the system prompt; the feature does not replay messages as native alternating chat-template turns.
 
 Not yet complete: actual training/fine-tuning execution, live training progress, checkpoint creation/resume/retention, streaming token display, cancellation/stop-generation controls, multiple simultaneous loaded models, GPU acceleration, model downloads, signed updater, and full packaged desktop runtime verification. Training plans are preflight records only and do not change model weights. 0.6.0 is merged into `main` (PR #3, merge commit `1b8993fb02f2f9af912c360a2eb1c4f7e18663ff`).
+
+## Harpia CPU LoRA backend (0.9.0 development)
+
+The 0.9.0 development branch pins `harpia-train 0.3.0` and `harpia-data 0.3.0` as the candidate CPU LoRA supervised-fine-tuning backend and assistant-mask/tokenization toolkit. Harpia documents Llama and Qwen2 decoder SFT with PEFT adapter export. Its documented minimum Rust version is 1.94 because it uses Candle 0.11. The current Sia CI uses the latest stable Rust toolchain; a future pinned-toolchain policy must preserve this minimum.
+
+This is dependency selection plus a model-aware tokenization preview: Sia now converts prepared conversation JSONL into assistant-masked token samples for inspection, but it has not yet passed those samples to Harpia's optimizer, persisted a token cache, or verified a real training run. Source inspection of Harpia 0.3.0's LoRA implementation shows that the training path passes the configured LoRA dropout into the decoder, saves optimizer state at epoch boundaries, and restores it when `resume` is enabled. The crate-level overview text conflicts with these implementation details, so Sia will rely on the pinned source behavior plus regression tests rather than the overview summary. Harpia's `stop_after` option is epoch-granular, not an immediate mid-batch cancellation mechanism. Harpia 0.3.0 does provide a separate adapter-capable inference API: `harpia_local::TextGenerator::load_with_adapter` merges a PEFT adapter into a Hugging Face Llama/Qwen2 model directory. The crate's package README metadata appears stale, but its published API docs and v0.3.0 source expose the implementation. Sia has not integrated this runtime yet; the existing `llama-rs` chat path remains GGUF-based.
+
+## Model-aware tokenization preview (0.9.0 development)
+
+The Training workspace now has a tokenization-preview action. It re-verifies the selected prepared dataset, loads `tokenizer.json` and the model's `chat_template` from `tokenizer_config.json`, renders each conversation with Harpia's Jinja template implementation, and derives per-token assistant-only loss masks from rendered assistant byte spans. It does not use a generic fallback template or add another BOS/EOS layer on top of the template output. Long samples are explicitly left-truncated to the selected sequence length so the latest context/answer is retained. The preview reports token/sample counts, skipped samples, truncations, and warnings. Safety caps are 50,000 samples and 8 million retained tokens.
+
+This is still a preview: it does not invoke the LoRA optimizer, save a training cache, export an adapter, or modify model weights. The Harpia API integration and new command have not yet passed CI or a real Hugging Face model smoke test.
+
+## Prepared training-data validation (0.9.0 development)
+
+The training preflight now re-parses the prepared JSONL after verifying the manifest's source/prepared checksums and byte lengths. It enforces schema version 1, UTF-8 JSONL records, conversation IDs, user/assistant-only roles, non-empty message text, per-message size limits, dataset size/line/count caps, and agreement between parsed conversation/message counts and manifest counts. Unit tests cover multiple records/turns, missing assistant targets, unsupported roles, empty assistant text, malformed JSON, and empty datasets. This is validation only: no tokenizer, chat-template renderer, optimizer, or model update is invoked.
+
+## Training pipeline status (0.9.0 development)
+
+The prepared JSONL format is now mapped: each line contains `schemaVersion`, `conversationId`, and an ordered `messages` array with only `user` and `assistant` roles. This is suitable input for a future assistant-only SFT conversion, but the converter is not implemented yet. Harpia 0.3.0 documents `JinjaChatTemplate` rendering with assistant spans, token-level loss masks, and a `TokenizedSample` carrying token IDs plus a per-token training mask. Sia must load the exact model-provided Jinja template and tokenizer; it must not silently substitute ChatML or Llama 3 defaults when model metadata is absent or incompatible.
+
+CI run 49825426930 exposed formatting differences, which were corrected. The next run, 49826591335, failed before formatting because two JSONL byte delimiters were over-escaped; these were corrected and CRLF coverage was added. CI runs 49827254313 and 49827295930 still failed at rustfmt line wrapping in `training.rs`; those exact formatting changes are now committed as `a8ac7d752f8e8a6e888401a794565c65ac02a3b5`. A fresh CI run must confirm formatting and proceed to Rust tests and Cargo compilation.
+
+## Training model compatibility inspection (0.9.0 development)
+
+Open **Training** and inspect a separate Hugging Face model directory. It must contain a supported Llama or Qwen2 causal-LM configuration in `config.json`, `tokenizer.json`, `tokenizer_config.json`, and one or more non-empty `.safetensors` shards. This path is intentionally separate from the GGUF model library used for chat inference. Inspection is read-only: Sia does not copy or modify the selected base model.
+
+The inspection estimates CPU fine-tuning memory from aggregate weight-file size and compares it with both the active profile budget and currently available memory. It is a conservative heuristic, not a guarantee. A model that fits inference may still be unsuitable for fine-tuning, especially on 4 GB systems. This step does not yet run LoRA training or create adapters/checkpoints.
 
 ## Dataset preparation (0.7.0)
 
@@ -90,7 +118,7 @@ Storage folders are initialized for settings, models, datasets, training, conver
 
 ## Resource manager
 
-Open **Settings** to choose a resource profile and refresh current system memory information. Efficiency, Balanced, and Performance adjust planning targets and suggested CPU thread counts; they do not impose operating-system limits. The workload estimator accepts a model file size and provides rough inference or training memory estimates against a conservative budget. The Training workspace now adds a saved preflight plan after verifying a prepared dataset, imported model, current resource budget, and checkpoint-directory writability. It still does not start training.
+Open **Settings** to choose a resource profile and refresh current system memory information. Efficiency, Balanced, and Performance adjust planning targets and suggested CPU thread counts; they do not impose operating-system limits. The workload estimator accepts a model file size and provides rough inference or training memory estimates against a conservative budget. The Training workspace now maintains a separate Hugging Face model registry under app-data training/models.json. Register a local Llama/Qwen2 model directory, then select it alongside a verified prepared dataset to create a saved preflight plan. Registration stores the canonical directory path and weight-file size; it does not copy or modify the model. Moving or deleting the source directory invalidates the registration. GGUF chat models remain in the separate inference library. Preflight revalidates the HF model files, resource budget, and checkpoint-directory writability. It still does not start training.
 
 Resource estimates are advisory approximations. They do not guarantee that a model fits. Actual usage depends on model architecture, quantization, context length, batch size, runtime, and other applications. GPU capability remains unknown because GPU inspection is not implemented.
 

@@ -19,7 +19,7 @@
       </nav>
       <div class="sidebar-bottom">
         <button class="nav-item" data-view="settings">Settings</button>
-        <span class="version">Sia 0.8.0 · Training preflight</span>
+        <span class="version">Sia 0.9.0 · Training development</span>
       </div>
     </aside>
     <main class="main-panel">
@@ -32,7 +32,7 @@
           <div class="chat-toolbar">
             <div class="chat-model-controls">
               <label class="field-label" for="chat-model-select">Local model</label>
-              <select id="chat-model-select" class="field-control"><option value="">No imported models</option></select>
+              <select id="chat-model-select" class="field-control"><option value="">No registered training models</option></select>
               <button id="load-chat-model" class="primary-button">Load model</button>
               <button id="unload-chat-model" class="secondary-button" disabled>Unload</button>
             </div>
@@ -54,9 +54,17 @@
       <section class="content hidden" id="view-training">
         <div class="training-layout">
           <div class="section-card">
-            <p class="eyebrow">TRAINING WORKSPACE · 0.8.0</p>
+            <p class="eyebrow">TRAINING WORKSPACE · 0.9.0 DEVELOPMENT</p>
+            <h2>Training model compatibility</h2>
+            <p class="muted">Select a local Hugging Face model directory containing config.json, tokenizer.json, tokenizer_config.json, and safetensors weights. This is separate from the GGUF chat library. Inspection does not start training.</p>
+            <label class="field-label" for="training-model-directory">Hugging Face model directory</label>
+            <input id="training-model-directory" class="field-control" type="text" autocomplete="off" spellcheck="false" placeholder="C:\\Models\\Qwen2.5-0.5B-Instruct" />
+            <div class="dataset-actions"><button id="inspect-training-model" class="secondary-button" type="button">Inspect training model</button><button id="register-training-model" class="secondary-button" type="button">Add to training library</button></div>
+            <div id="training-model-inspection" class="resource-status" role="status" aria-live="polite">No training model directory has been inspected.</div>
+            <div class="dataset-actions"><button id="preview-training-data" class="secondary-button" type="button">Preview dataset tokenization</button></div>
+            <div id="training-data-preview" class="resource-status" role="status" aria-live="polite">Choose a prepared dataset and enter a Hugging Face model directory to preview assistant-only training tokens.</div>
             <h2>Configure a future training run</h2>
-            <p class="muted">Select a verified prepared dataset and a locally imported model. Sia validates the inputs, estimates resource needs, and saves a preflight plan. This milestone does not start training or modify model weights.</p>
+            <p class="muted">Choose a registered Hugging Face base model. GGUF chat models remain separate. Training execution is still disabled until the optimizer/job lifecycle is integrated.</p>
             <label class="field-label" for="training-dataset">Prepared dataset</label>
             <select id="training-dataset" class="field-control"><option value="">No verified datasets</option></select>
             <label class="field-label" for="training-model">Base model</label>

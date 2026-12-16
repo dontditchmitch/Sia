@@ -1,6 +1,6 @@
 # Sia — Architecture and Feature Guide
 
-**Status:** Living document | **Last updated:** 2026-12-15
+**Status:** Living document | **Last updated:** 2026-12-16
 
 This guide distinguishes implemented behavior from planned features. Update it whenever implementation changes.
 
@@ -20,7 +20,7 @@ Sia is a lightweight, local-first desktop application for creating, training, ma
 - **Inference state and commands:** `src-tauri/src/inference.rs`.
 - **Conversation documents and storage:** `src-tauri/src/conversations.rs`.
 - **Dataset import, validation, and preparation:** `src-tauri/src/datasets.rs`.
-- **Training configuration and preflight plans:** `src-tauri/src/training.rs`.
+- **Training-model compatibility inspection, configuration, and preflight plans:** `src-tauri/src/training.rs`.
 - **Entry point/command registration:** `src-tauri/src/main.rs`.
 - **Continuous checks:** `.github/workflows/ci.yml`.
 
@@ -28,9 +28,39 @@ Sia is a lightweight, local-first desktop application for creating, training, ma
 
 - **Chat:** choose an imported model, load/unload it, submit messages, and display complete responses from local CPU inference. Versioned transcripts persist locally; runtime token context remains session-only.
 - **Datasets:** local JSON conversation preview, validation, normalization, JSONL preparation, manifests, and dataset listing.
-- **Training:** choose verified datasets and imported models, configure a future run, run resource/checkpoint-directory preflight, and save plans. Actual training is not implemented.
+- **Training:** inspect a separate Hugging Face model directory for supported Llama/Qwen2 causal-LM architecture, tokenizer metadata, and safetensors shards; estimate CPU fine-tuning memory against current resources. Legacy GGUF-based plans remain preflight-only. Actual LoRA training, dataset tokenization, adapter output, progress, and checkpoint execution are not implemented.
 - **Models:** local GGUF v2/v3 import, bounded header/metadata validation, and registry listing.
 - **Settings:** resource profile selection, point-in-time resource status, workload preflight estimates, persisted preferences, and local storage directory overview.
+
+## Candidate LoRA training pipeline (0.9.0 development)
+
+### Prepared data contract
+
+The existing dataset preparer writes one JSON object per line. Each object contains `schemaVersion: 1`, `conversationId`, and `messages`, an ordered array of `{ role, content }` objects. Only non-empty user and assistant messages survive normalization; other roles and empty messages are skipped with warnings. Each retained conversation must contain at least one user and one assistant message. The source and prepared JSONL are checksum-verified by the dataset manifest before training preflight.
+
+### Prepared JSONL integrity and shape validation
+
+Before a training plan is created, Sia checks source/prepared artifact metadata against manifest byte lengths and hard 64 MiB/128 MiB caps before reading either file into memory. It then verifies both checksums and parses the prepared JSONL. The parser enforces schema version 1, UTF-8 records, bounded dataset/line/message sizes, valid conversation IDs, non-empty user/assistant messages, and at least one message from each role per conversation. It also compares parsed conversation and message totals with the manifest. This prevents a checksum-valid but structurally malformed prepared file from entering the future tokenizer stage. It does not yet tokenize text or create assistant loss masks.
+
+### Model-aware tokenization and assistant loss masks
+
+The Training workspace exposes a tokenization preview command. It re-verifies the selected prepared dataset, loads `HfTokenizer` from the model's `tokenizer.json`, and loads `JinjaChatTemplate` from that same model's `tokenizer_config.json`. Missing or invalid `chat_template` metadata is an error; Sia does not silently substitute a generic template. Harpia renders the conversation with assistant byte spans. The tokenizer returns byte offsets for tokens, and Harpia's `loss_mask` marks tokens overlapping assistant spans. The template is responsible for special tokens, so Sia calls encode without adding another tokenizer-level special-token layer.
+
+Sequences longer than the configured limit are left-truncated at token boundaries to retain the latest context and assistant response. Samples without trainable assistant tokens are skipped; a dataset with no remaining target tokens is rejected. The preview reports total tokens, assistant target tokens, skipped samples and truncations. To protect memory on low-resource devices, tokenization is capped at 50,000 samples and 8 million retained tokens. The command reuses the exact verified in-memory conversation snapshot returned by dataset integrity validation, avoiding a second file read and a time-of-check/time-of-use gap. It currently discards the in-memory tokenized samples after producing its report; it does not yet persist a cache or start training.
+
+### Harpia interface research
+
+The selected candidate is Harpia 0.3.0. Its public API documents `JinjaChatTemplate` rendering with assistant byte spans, a token-level loss-mask helper, and `pack::TokenizedSample` containing token IDs and a per-token loss mask. `train_lora_sft` accepts a base model directory, output directory, `LoraTrainConfig`, tokenized samples, and a callback receiving step, total steps, and loss. This API is now partially integrated into Sia's tokenization-preview command; the optimizer invocation and training lifecycle are not wired yet.
+
+The tokenizer and chat template must come from the selected model directory. Sia must not assume a generic ChatML or Llama 3 template if the model's own template is missing, malformed, or unsupported. Template rendering must preserve assistant-only loss spans, validate non-empty target masks, and make truncation explicit. Tokenizer/template API signatures still need direct source-level confirmation and compile-time tests before integration.
+
+### Checkpoint and inference boundary
+
+Source inspection of Harpia 0.3.0's `lora.rs` shows `Run::end_epoch` passing the optimizer to checkpoint save and `Run::resume` restoring it through checkpoint load; the training decoder also receives the configured LoRA dropout and is placed in training mode. This conflicts with the crate-level overview text, which appears stale. Sia must verify the behavior with dependency-level regression tests and a real interrupted/resumed run before making it a user-facing guarantee. Harpia's `stop_after` stops at an epoch boundary, not immediately in the middle of a batch. Harpia 0.3.0 exposes `harpia_local::TextGenerator::load_with_adapter`, which merges a PEFT adapter into a Hugging Face Llama/Qwen2 model directory. The `harpia-local` package README metadata appears stale, but its published rustdoc API and v0.3.0 source contain the implementation. Sia has not integrated this runtime; the current `llama-rs` GGUF chat path remains separate and cannot load PEFT adapters directly.
+
+### CI status for this branch
+
+Run `49825426930` passed frontend syntax but both Windows and Ubuntu jobs failed at `cargo fmt --check`; that formatting was corrected. Run `49826591335` then failed before formatting because the JSONL parser's newline byte literals were over-escaped; they were corrected and CRLF coverage was added. CI runs 49827254313 and 49827295930 failed at rustfmt line wrapping in `training.rs`; those exact changes are now committed as `a8ac7d752f8e8a6e888401a794565c65ac02a3b5`. Fresh CI must confirm formatting and run parser tests/Cargo checks.
 
 ## System detection (0.2.0)
 
@@ -140,6 +170,14 @@ The Datasets view accepts local JSON exports as a conversation object with messa
 Preview reads and validates without writing. Preparation is a separate explicit action. The unchanged source is copied to app-data datasets/imports, normalized records are emitted as one JSONL conversation per line under datasets/prepared, and a schema-version-1 manifest is written under datasets/manifests. The manifest includes source/prepared file names, sizes, FNV-1a 64-bit checksums, counts, accepted roles, ordering rules, and warnings. Dataset listing rechecks both artifact sizes and checksums and surfaces integrity warnings; manifest paths are constrained to generated filenames. FNV-1a is not cryptographic. Artifacts use temporary-file publication and the manifest is published last.
 
 Dataset preparation does not start training or change model weights. The 0.8.0 Training workspace consumes only manifest-verified prepared datasets.
+
+## Candidate CPU LoRA backend (0.9.0 development)
+
+The development branch pins `harpia-train = 0.3.0` and `harpia-data = 0.3.0` with the `tokenizers` feature enabled to expose `harpia_data::tokenize`. The backend's documented `train_lora_sft` interface consumes a Hugging Face base-model directory, output directory, `LoraTrainConfig`, and a slice of tokenized samples. Samples carry token IDs and a per-token loss mask; the intended dataset bridge must render the model's own chat template and mark assistant spans only. The backend documents Llama and Qwen2 causal decoders and PEFT-compatible adapter export.
+
+**Compatibility constraints:** Harpia 0.3.0 requires Rust 1.94 through Candle 0.11. Its docs state that LoRA dropout is not applied. The crate overview says optimizer moments are not checkpointed, but the checkpoint module describes optimizer-state persistence; this documentation conflict must be resolved against source before Sia makes resume guarantees. The backend can optionally write merged weights, but Sia's current inference engine is GGUF-only; exported PEFT adapters are not automatically usable by that engine. The backend is CPU-capable, but this does not establish that a given model fits the user's memory budget.
+
+**Current implementation state:** dependencies have been added to the 0.9.0 development branch, but no Sia command calls them yet. Dataset-to-token-sample conversion, job lifecycle/cancellation, progress event delivery, adapter validation, checkpoint policy integration, and real-model smoke tests remain outstanding. No training result or successful compile of this dependency change is claimed.
 
 ## Training configuration and preflight (0.8.0)
 
