@@ -912,3 +912,55 @@ inspectTrainingModelButton?.addEventListener("click", async () => {
     inspectTrainingModelButton.disabled = false;
   }
 });
+
+const previewTrainingDataButton = document.querySelector("#preview-training-data");
+const trainingDataPreview = document.querySelector("#training-data-preview");
+previewTrainingDataButton?.addEventListener("click", async () => {
+  const datasetId = trainingDatasetSelect.value;
+  const modelPath = document.querySelector("#training-model-directory").value.trim();
+  const sequenceLength = Number(trainingSequenceSelect.value);
+  if (!datasetId || !modelPath) {
+    trainingDataPreview.textContent = "Choose a prepared dataset and enter a Hugging Face model directory first.";
+    return;
+  }
+  previewTrainingDataButton.disabled = true;
+  trainingDataPreview.textContent = "Loading the model tokenizer and chat template, then building assistant-only token masks…";
+  try {
+    const result = await invoke("preview_training_data", { datasetId, modelPath, sequenceLength });
+    trainingDataPreview.replaceChildren();
+    const heading = document.createElement("strong");
+    heading.className = "fit-positive";
+    heading.textContent = "Tokenization preview completed";
+    trainingDataPreview.append(heading);
+    for (const [label, value] of [
+      ["Conversations", result.conversations.toLocaleString()],
+      ["Training samples", result.tokenizedSamples.toLocaleString()],
+      ["Assistant target tokens", result.trainableTokens.toLocaleString()],
+      ["Total retained tokens", result.totalTokens.toLocaleString()],
+      ["Truncated conversations", result.truncatedSamples.toLocaleString()],
+      ["Skipped without targets", result.skippedWithoutTargets.toLocaleString()],
+      ["Tokenizer vocabulary", result.tokenizerVocabSize.toLocaleString()],
+      ["Chat template", result.templateSource],
+      ["Sequence length", String(result.sequenceLength)],
+    ]) {
+      const row = document.createElement("div");
+      row.className = "hardware-row";
+      const key = document.createElement("span");
+      key.textContent = label;
+      const detail = document.createElement("strong");
+      detail.textContent = value;
+      row.append(key, detail);
+      trainingDataPreview.append(row);
+    }
+    for (const warningText of result.warnings) {
+      const note = document.createElement("p");
+      note.className = "muted small-note";
+      note.textContent = warningText;
+      trainingDataPreview.append(note);
+    }
+  } catch (error) {
+    trainingDataPreview.textContent = "Training-data tokenization preview failed: " + String(error);
+  } finally {
+    previewTrainingDataButton.disabled = false;
+  }
+});
