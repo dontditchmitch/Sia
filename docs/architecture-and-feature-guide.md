@@ -1,6 +1,6 @@
 # Sia — Architecture and Feature Guide
 
-**Status:** Living document | **Last updated:** 2026-12-15
+**Status:** Living document | **Last updated:** 2026-12-16
 
 This guide distinguishes implemented behavior from planned features. Update it whenever implementation changes.
 
@@ -31,6 +31,26 @@ Sia is a lightweight, local-first desktop application for creating, training, ma
 - **Training:** inspect a separate Hugging Face model directory for supported Llama/Qwen2 causal-LM architecture, tokenizer metadata, and safetensors shards; estimate CPU fine-tuning memory against current resources. Legacy GGUF-based plans remain preflight-only. Actual LoRA training, dataset tokenization, adapter output, progress, and checkpoint execution are not implemented.
 - **Models:** local GGUF v2/v3 import, bounded header/metadata validation, and registry listing.
 - **Settings:** resource profile selection, point-in-time resource status, workload preflight estimates, persisted preferences, and local storage directory overview.
+
+## Candidate LoRA training pipeline (0.9.0 development)
+
+### Prepared data contract
+
+The existing dataset preparer writes one JSON object per line. Each object contains `schemaVersion: 1`, `conversationId`, and `messages`, an ordered array of `{ role, content }` objects. Only non-empty user and assistant messages survive normalization; other roles and empty messages are skipped with warnings. Each retained conversation must contain at least one user and one assistant message. The source and prepared JSONL are checksum-verified by the dataset manifest before training preflight.
+
+### Harpia interface research
+
+The selected candidate is Harpia 0.3.0. Its public API documents `JinjaChatTemplate` rendering with assistant byte spans, a token-level loss-mask helper, and `pack::TokenizedSample` containing token IDs and a per-token loss mask. `train_lora_sft` accepts a base model directory, output directory, `LoraTrainConfig`, tokenized samples, and a callback receiving step, total steps, and loss. This establishes the intended integration boundary; it is not yet wired into Sia.
+
+The tokenizer and chat template must come from the selected model directory. Sia must not assume a generic ChatML or Llama 3 template if the model's own template is missing, malformed, or unsupported. Template rendering must preserve assistant-only loss spans, validate non-empty target masks, and make truncation explicit. Tokenizer/template API signatures still need direct source-level confirmation and compile-time tests before integration.
+
+### Checkpoint and inference boundary
+
+Harpia's crate overview says optimizer moments are not checkpointed, while the checkpoint module describes persisted optimizer moments and loop state. This discrepancy remains open pending source inspection and an actual interrupted/resumed run. LoRA dropout is documented as unsupported. PEFT adapter export does not imply compatibility with Sia's current `llama-rs` GGUF chat runtime; an adapter-capable inference path or a validated merge/conversion workflow is separate work.
+
+### CI status for this branch
+
+Run `49825426930` passed frontend syntax but both Windows and Ubuntu jobs failed at `cargo fmt --check` on remaining formatting in `training.rs`; Rust tests and Cargo checks were skipped. The correction is committed as `5eb709697b7f2c04994252981c16857e5cf019f0`; a new CI run must validate it.
 
 ## System detection (0.2.0)
 
