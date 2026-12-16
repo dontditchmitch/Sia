@@ -40,7 +40,7 @@ The existing dataset preparer writes one JSON object per line. Each object conta
 
 ### Prepared JSONL integrity and shape validation
 
-Before a training plan is created, Sia now re-reads the prepared JSONL only after checking the source and prepared manifest checksums and byte lengths. The parser enforces schema version 1, UTF-8 records, bounded dataset/line/message sizes, valid conversation IDs, non-empty user/assistant messages, and at least one message from each role per conversation. It also compares parsed conversation and message totals with the manifest. This prevents a checksum-valid but structurally malformed prepared file from entering the future tokenizer stage. It does not yet tokenize text or create assistant loss masks.
+Before a training plan is created, Sia checks source/prepared artifact metadata against manifest byte lengths and hard 64 MiB/128 MiB caps before reading either file into memory. It then verifies both checksums and parses the prepared JSONL. The parser enforces schema version 1, UTF-8 records, bounded dataset/line/message sizes, valid conversation IDs, non-empty user/assistant messages, and at least one message from each role per conversation. It also compares parsed conversation and message totals with the manifest. This prevents a checksum-valid but structurally malformed prepared file from entering the future tokenizer stage. It does not yet tokenize text or create assistant loss masks.
 
 ### Harpia interface research
 
