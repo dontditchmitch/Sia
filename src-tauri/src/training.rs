@@ -215,12 +215,117 @@ fn verify_dataset(root: &Path, id: &str) -> Result<(String, u64, u64), String> {
     if manifest.counts.prepared_conversations == 0 || manifest.counts.prepared_messages < 2 {
         return Err("Selected dataset contains no usable training conversations.".into());
     }
+    let parsed = parse_prepared_jsonl(&prepared)?;
+    let parsed_messages: usize = parsed.iter().map(|item| item.messages.len()).sum();
+    if parsed.len() as u64 != manifest.counts.prepared_conversations
+        || parsed_messages as u64 != manifest.counts.prepared_messages
+    {
+        return Err("Prepared dataset conversation/message counts do not match its manifest.".into());
+    }
     Ok((
         manifest.source.file_name,
         manifest.counts.prepared_conversations,
         manifest.counts.prepared_messages,
     ))
 }
+const MAX_PREPARED_DATASET_BYTES: usize = 128 * 1024 * 1024;
+const MAX_PREPARED_LINE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_PREPARED_CONVERSATIONS: usize = 100_000;
+const MAX_PREPARED_MESSAGES: usize = 1_000_000;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PreparedConversation {
+    schema_version: u32,
+    conversation_id: String,
+    messages: Vec<PreparedMessage>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PreparedMessage {
+    role: String,
+    content: String,
+}
+
+/// Parse Sia's normalized JSONL contract after its manifest checksum is verified.
+/// This validates data shape only; tokenizer/template rendering is a later stage.
+fn parse_prepared_jsonl(bytes: &[u8]) -> Result<Vec<PreparedConversation>, String> {
+    if bytes.is_empty() || bytes.len() > MAX_PREPARED_DATASET_BYTES {
+        return Err("Prepared dataset must be between 1 byte and 128 MiB.".into());
+    }
+
+    let mut conversations = Vec::new();
+    let mut total_messages = 0usize;
+    for (line_index, raw_line) in bytes.split(|byte| *byte == b'\\n').enumerate() {
+        let line = raw_line.strip_suffix(b"\\r").unwrap_or(raw_line);
+        if line.is_empty() {
+            continue;
+        }
+        if line.len() > MAX_PREPARED_LINE_BYTES {
+            return Err(format!("Prepared dataset line {} exceeds 8 MiB.", line_index + 1));
+        }
+        let text = std::str::from_utf8(line)
+            .map_err(|e| format!("Prepared dataset line {} is not UTF-8: {e}", line_index + 1))?;
+        let conversation: PreparedConversation = serde_json::from_str(text)
+            .map_err(|e| format!("Prepared dataset line {} is invalid JSON: {e}", line_index + 1))?;
+        if conversation.schema_version != 1 {
+            return Err(format!("Prepared dataset line {} uses an unsupported schema.", line_index + 1));
+        }
+        if conversation.conversation_id.trim().is_empty()
+            || conversation.conversation_id.len() > 256
+            || conversation.conversation_id.chars().any(char::is_control)
+        {
+            return Err(format!("Prepared dataset line {} has an invalid conversation ID.", line_index + 1));
+        }
+        if conversation.messages.len() < 2 {
+            return Err(format!("Prepared dataset line {} needs at least two messages.", line_index + 1));
+        }
+
+        let mut has_user = false;
+        let mut has_assistant = false;
+        for (message_index, message) in conversation.messages.iter().enumerate() {
+            if !matches!(message.role.as_str(), "user" | "assistant") {
+                return Err(format!(
+                    "Prepared dataset line {} message {} has unsupported role '{}'.",
+                    line_index + 1,
+                    message_index + 1,
+                    message.role
+                ));
+            }
+            if message.content.trim().is_empty() || message.content.len() > 65_536 {
+                return Err(format!(
+                    "Prepared dataset line {} message {} must contain 1 to 65,536 bytes of text.",
+                    line_index + 1,
+                    message_index + 1
+                ));
+            }
+            has_user |= message.role == "user";
+            has_assistant |= message.role == "assistant";
+        }
+        if !has_user || !has_assistant {
+            return Err(format!(
+                "Prepared dataset line {} must contain both user and assistant messages.",
+                line_index + 1
+            ));
+        }
+
+        total_messages = total_messages
+            .checked_add(conversation.messages.len())
+            .ok_or("Prepared dataset message count overflowed.")?;
+        if total_messages > MAX_PREPARED_MESSAGES {
+            return Err("Prepared dataset exceeds one million messages.".into());
+        }
+        conversations.push(conversation);
+        if conversations.len() > MAX_PREPARED_CONVERSATIONS {
+            return Err("Prepared dataset exceeds 100,000 conversations.".into());
+        }
+    }
+    if conversations.is_empty() {
+        return Err("Prepared dataset contains no conversations.".into());
+    }
+    Ok(conversations)
+}
+
 fn verify_model(root: &Path, id: &str) -> Result<ModelRecord, String> {
     let registry_path = root.join("models/registry.json");
     let bytes =
@@ -463,6 +568,38 @@ mod tests {
         fs::write(root.join("datasets/prepared/dataset-1.jsonl"), b"tampered").unwrap();
         assert!(verify_dataset(&root, "dataset-1").is_err());
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn parses_prepared_jsonl_with_multiple_turns() {
+        let bytes = br#"{"schemaVersion":1,"conversationId":"multi","messages":[{"role":"user","content":"Hi"},{"role":"assistant","content":"Hello"},{"role":"user","content":"Again?"},{"role":"assistant","content":"Again."}]}"#;
+        let parsed = parse_prepared_jsonl(bytes).unwrap();
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].messages.len(), 4);
+    }
+
+    #[test]
+    fn rejects_prepared_jsonl_without_assistant_target() {
+        let bytes = br#"{"schemaVersion":1,"conversationId":"user-only","messages":[{"role":"user","content":"Hi"},{"role":"user","content":"Again"}]}"#;
+        assert!(parse_prepared_jsonl(bytes).is_err());
+    }
+
+    #[test]
+    fn rejects_unsupported_prepared_message_roles() {
+        let bytes = br#"{"schemaVersion":1,"conversationId":"tool","messages":[{"role":"user","content":"Hi"},{"role":"tool","content":"result"}]}"#;
+        assert!(parse_prepared_jsonl(bytes).is_err());
+    }
+
+    #[test]
+    fn rejects_empty_assistant_content_in_prepared_jsonl() {
+        let bytes = br#"{"schemaVersion":1,"conversationId":"empty","messages":[{"role":"user","content":"Hi"},{"role":"assistant","content":" "}]}"#;
+        assert!(parse_prepared_jsonl(bytes).is_err());
+    }
+
+    #[test]
+    fn rejects_malformed_prepared_jsonl() {
+        assert!(parse_prepared_jsonl(b"{not-json}").is_err());
+        assert!(parse_prepared_jsonl(b"").is_err());
     }
 
     #[test]
