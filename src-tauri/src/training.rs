@@ -409,15 +409,23 @@ fn tokenize_prepared_conversations(
             Message::new(role, message.content.clone())
         }).collect();
 
-        let rendered = template.render_with_spans(&messages)
-            .map_err(|e| format!("Chat template failed for conversation '{}': {e}", conversation.conversation_id))?;
+        let rendered = template.render_with_spans(&messages).map_err(|e| {
+            format!(
+                "Chat template failed for conversation '{}': {e}",
+                conversation.conversation_id
+            )
+        })?;
         if rendered.assistant_spans.is_empty() {
             skipped_without_targets += 1;
             continue;
         }
         // Chat templates already emit model special tokens; do not add a second BOS/EOS layer.
-        let encoding = tokenizer.encode(&rendered.text, false)
-            .map_err(|e| format!("Tokenizer failed for conversation '{}': {e}", conversation.conversation_id))?;
+        let encoding = tokenizer.encode(&rendered.text, false).map_err(|e| {
+            format!(
+                "Tokenizer failed for conversation '{}': {e}",
+                conversation.conversation_id
+            )
+        })?;
         if encoding.ids.len() != encoding.offsets.len() {
             return Err("Tokenizer returned mismatched token and offset counts.".into());
         }
@@ -433,12 +441,16 @@ fn tokenize_prepared_conversations(
             skipped_without_targets += 1;
             continue;
         }
-        total_tokens = total_tokens.checked_add(ids.len())
+        total_tokens = total_tokens
+            .checked_add(ids.len())
             .ok_or("Token count overflowed.")?;
         if total_tokens > MAX_TOKENIZED_TOKENS {
             return Err("Tokenized dataset exceeds the 8-million-token safety limit. Split the dataset or use fewer conversations.".into());
         }
-        samples.push(TokenizedSample { ids, loss_mask: mask });
+        samples.push(TokenizedSample {
+            ids,
+            loss_mask: mask,
+        });
         if samples.len() > MAX_TOKENIZED_SAMPLES {
             return Err("Tokenized dataset exceeds the 50,000-sample safety limit. Split the dataset before training.".into());
         }
@@ -465,7 +477,9 @@ pub fn preview_training_data(
 
     let root = app_root(&app)?;
     let (_, _, _) = verify_dataset(&root, &dataset_id)?;
-    let prepared_path = root.join("datasets/prepared").join(format!("{dataset_id}.jsonl"));
+    let prepared_path = root
+        .join("datasets/prepared")
+        .join(format!("{dataset_id}.jsonl"));
     let prepared = fs::read(&prepared_path)
         .map_err(|e| format!("Could not read verified prepared dataset: {e}"))?;
     let conversations = parse_prepared_jsonl(&prepared)?;
@@ -477,14 +491,27 @@ pub fn preview_training_data(
     let tokenizer = HfTokenizer::from_file(&tokenizer_path)
         .map_err(|e| format!("Could not load model tokenizer.json: {e}"))?;
     let template_path = model_dir.join("tokenizer_config.json");
-    let template = JinjaChatTemplate::from_tokenizer_config(&template_path)
-        .map_err(|e| format!("Model chat_template is missing or unsupported in tokenizer_config.json: {e}"))?;
+    let template = JinjaChatTemplate::from_tokenizer_config(&template_path).map_err(|e| {
+        format!("Model chat_template is missing or unsupported in tokenizer_config.json: {e}")
+    })?;
 
-    let (samples, skipped_without_targets, truncated_samples) =
-        tokenize_prepared_conversations(&conversations, &tokenizer, &template, sequence_length as usize)?;
+    let (samples, skipped_without_targets, truncated_samples) = tokenize_prepared_conversations(
+        &conversations,
+        &tokenizer,
+        &template,
+        sequence_length as usize,
+    )?;
     let total_tokens: usize = samples.iter().map(|sample| sample.ids.len()).sum();
-    let trainable_tokens: usize = samples.iter()
-        .map(|sample| sample.loss_mask.iter().skip(1).filter(|target| **target).count())
+    let trainable_tokens: usize = samples
+        .iter()
+        .map(|sample| {
+            sample
+                .loss_mask
+                .iter()
+                .skip(1)
+                .filter(|target| **target)
+                .count()
+        })
         .sum();
     if trainable_tokens == 0 {
         return Err("The model template/tokenizer produced no trainable assistant tokens.".into());
@@ -495,7 +522,9 @@ pub fn preview_training_data(
         "Tokenizer and chat template are loaded from the selected model directory; no generic fallback template is used.".to_owned(),
     ];
     if truncated_samples > 0 {
-        warnings.push(format!("{truncated_samples} conversations were left-truncated to {sequence_length} tokens."));
+        warnings.push(format!(
+            "{truncated_samples} conversations were left-truncated to {sequence_length} tokens."
+        ));
     }
     if skipped_without_targets > 0 {
         warnings.push(format!("{skipped_without_targets} conversations were skipped because no assistant target tokens remained."));
