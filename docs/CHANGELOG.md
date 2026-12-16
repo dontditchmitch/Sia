@@ -2,6 +2,12 @@
 
 ## [0.9.0] - In development
 ### Added
+- Separate local Hugging Face training-model registry at `training/models.json`; GGUF inference registry remains unchanged.
+- Register and list Llama/Qwen2 causal-LM model directories after revalidating config, tokenizer metadata, safetensors shards, and resource estimates.
+- Training preflight now resolves the selected base model from the HF training registry and rejects GGUF-only model IDs; model weight size is rechecked against registration.
+- Training workspace base-model selector now lists registered HF training models, with an explicit Add to training library action.
+### Changed
+- Training model registrations reference canonical local directories without copying or modifying large model files. Moving/deleting the source directory invalidates the registration.
 - Model-aware training-data tokenization preview using the selected HF tokenizer and model-provided Jinja chat template, with assistant-only loss masks, explicit left truncation, and sample/token safety caps.
 - Tauri command and Training UI action to preview token counts, trainable assistant tokens, skipped samples, and truncations.
 - Tokenization preview now consumes the exact verified in-memory dataset snapshot, avoiding a second read after checksum validation.
