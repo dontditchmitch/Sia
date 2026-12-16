@@ -1,6 +1,13 @@
 # Changelog
 
 ## [0.9.0] - In development
+### Added
+- Prepared JSONL validation after manifest checksum/size verification: schema, UTF-8, conversation IDs, allowed roles, non-empty bounded message text, dataset/line/count limits, and manifest count consistency.
+- Unit coverage for multiple JSONL records/turns, missing assistant targets, unsupported roles, empty assistant content, malformed JSON, and empty data.
+### Verification status
+- Parser implementation has not yet passed CI; latest run status must be checked before claiming Rust tests or Cargo checks pass.
+
+## [0.9.0] - In development
 ### Added / investigated
 - Confirmed the prepared dataset JSONL contract: one object per line with `schemaVersion`, `conversationId`, and ordered `messages[{role, content}]` entries for user/assistant turns.
 - Verified Harpia 0.3.0 public API documentation for Jinja chat-template rendering, assistant spans, token-level loss masks, tokenized samples, and `train_lora_sft` progress callback shape.
