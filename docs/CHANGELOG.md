@@ -6,6 +6,7 @@
 - Read-only Hugging Face training-model inspection for Llama/Qwen2 causal-LM directories with tokenizer metadata and safetensors shards.
 - Conservative CPU fine-tuning memory estimate checked against the selected resource profile and currently available memory.
 - Prepared JSONL parser wired into dataset preflight after manifest checksum/size verification. It validates schema version, UTF-8, conversation IDs, user/assistant roles, non-empty bounded message text, dataset/line/count caps, and manifest count consistency.
+- Dataset source/prepared artifact sizes are checked against manifest metadata and hard byte caps before reading the files into memory.
 - Parser tests for multiple records and turns, CRLF boundaries, missing assistant targets, unsupported roles, empty assistant content, malformed JSON, and empty input.
 - Updated README, architecture guide, changelog, and the 0.9.0 update dump as the branch evolved.
 
