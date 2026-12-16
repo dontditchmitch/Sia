@@ -28,7 +28,7 @@ The training preflight now re-parses the prepared JSONL after verifying the mani
 
 The prepared JSONL format is now mapped: each line contains `schemaVersion`, `conversationId`, and an ordered `messages` array with only `user` and `assistant` roles. This is suitable input for a future assistant-only SFT conversion, but the converter is not implemented yet. Harpia 0.3.0 documents `JinjaChatTemplate` rendering with assistant spans, token-level loss masks, and a `TokenizedSample` carrying token IDs plus a per-token training mask. Sia must load the exact model-provided Jinja template and tokenizer; it must not silently substitute ChatML or Llama 3 defaults when model metadata is absent or incompatible.
 
-The latest CI run for the dependency/model-inspection branch failed at `cargo fmt --check` on a small remaining formatting difference in `training.rs`. The formatting correction has been pushed; a fresh CI run is required before claiming Rust tests or Cargo checks pass. Frontend syntax passed in that run, while Rust tests and Cargo checks were skipped after formatting failed.
+CI run 49825426930 exposed formatting differences, which were corrected. The next run, 49826591335, failed before formatting because two JSONL byte delimiters were over-escaped; these were corrected and CRLF coverage was added. No CI run is currently associated with the latest branch head, so Rust parser tests, Cargo compilation, and dependency build remain unverified.
 
 ## Training model compatibility inspection (0.9.0 development)
 
