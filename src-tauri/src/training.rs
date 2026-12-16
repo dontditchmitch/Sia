@@ -554,35 +554,115 @@ pub fn preview_training_data(
     })
 }
 
-fn verify_model(root: &Path, id: &str) -> Result<ModelRecord, String> {
-    let registry_path = root.join("models/registry.json");
-    let bytes =
-        fs::read(registry_path).map_err(|e| format!("Could not read local model registry: {e}"))?;
-    let registry: ModelRegistry = serde_json::from_slice(&bytes)
-        .map_err(|e| format!("Local model registry is invalid: {e}"))?;
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrainingModelRecord {
+    pub id: String,
+    pub name: String,
+    pub architecture: String,
+    pub file_size_bytes: u64,
+    pub path: String,
+    pub registered_at: u64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TrainingModelRegistry {
+    schema_version: u32,
+    models: Vec<TrainingModelRecord>,
+}
+
+fn training_model_registry(root: &Path) -> Result<TrainingModelRegistry, String> {
+    let path = root.join("training/models.json");
+    if !path.exists() {
+        return Ok(TrainingModelRegistry { schema_version: 1, models: Vec::new() });
+    }
+    let bytes = fs::read(path).map_err(|e| format!("Could not read training model registry: {e}"))?;
+    let registry: TrainingModelRegistry = serde_json::from_slice(&bytes)
+        .map_err(|e| format!("Training model registry is invalid: {e}"))?;
     if registry.schema_version != 1 {
-        return Err("Unsupported model registry schema.".into());
+        return Err("Unsupported training model registry schema.".into());
     }
-    let model = registry
-        .models
-        .into_iter()
-        .find(|model| model.id == id)
-        .ok_or("Selected model is not in the local model library.")?;
-    let models_dir = root
-        .join("models")
-        .canonicalize()
-        .map_err(|e| format!("Could not resolve managed models directory: {e}"))?;
-    let model_path = Path::new(&model.path)
-        .canonicalize()
-        .map_err(|e| format!("Selected model file is missing: {e}"))?;
-    if !model_path.starts_with(&models_dir) || !model_path.is_file() {
-        return Err("Selected model path is outside Sia's managed model directory.".into());
+    Ok(registry)
+}
+
+fn verify_model(root: &Path, id: &str) -> Result<ModelRecord, String> {
+    let registry = training_model_registry(root)?;
+    let record = registry.models.into_iter().find(|item| item.id == id)
+        .ok_or("Selected base model is not registered in the Hugging Face training library.")?;
+    let path = Path::new(&record.path).canonicalize()
+        .map_err(|e| format!("Registered training model directory is unavailable: {e}"))?;
+    if !path.is_dir() || path.to_string_lossy() != record.path {
+        return Err("Registered training model path changed or is no longer a directory.".into());
     }
-    let actual_size = fs::metadata(&model_path).map_err(|e| e.to_string())?.len();
-    if actual_size != model.file_size_bytes {
-        return Err("Selected model file size no longer matches its registry entry.".into());
+    let inspection = inspect_training_model(record.path.clone(), "balanced".into())?;
+    if inspection.tensor_bytes != record.file_size_bytes {
+        return Err("Registered training model weights changed since registration; inspect and register the directory again.".into());
     }
-    Ok(model)
+    Ok(ModelRecord {
+        id: record.id,
+        name: record.name,
+        architecture: record.architecture,
+        file_size_bytes: record.file_size_bytes,
+        path: record.path,
+    })
+}
+
+#[tauri::command]
+pub fn register_training_model(
+    app: AppHandle,
+    path: String,
+    name: String,
+    profile: String,
+) -> Result<TrainingModelRecord, String> {
+    let inspection = inspect_training_model(path, profile)?;
+    let root = app_root(&app)?;
+    let mut registry = training_model_registry(&root)?;
+    let canonical_path = inspection.path.clone();
+    if let Some(existing) = registry.models.iter().find(|item| item.path == canonical_path) {
+        return Ok(existing.clone());
+    }
+    let clean_name = name.trim();
+    let display_name = if clean_name.is_empty() {
+        Path::new(&canonical_path).file_name().and_then(|v| v.to_str())
+            .unwrap_or("Hugging Face model").to_owned()
+    } else if clean_name.len() <= 120 && !clean_name.chars().any(char::is_control) {
+        clean_name.to_owned()
+    } else {
+        return Err("Training model name must be 1 to 120 printable characters.".into());
+    };
+    let record = TrainingModelRecord {
+        id: format!("hf-{}-{}", now(), NEXT.fetch_add(1, Ordering::Relaxed)),
+        name: display_name,
+        architecture: inspection.model_type,
+        file_size_bytes: inspection.tensor_bytes,
+        path: canonical_path,
+        registered_at: now(),
+    };
+    registry.models.push(record.clone());
+    let bytes = serde_json::to_vec_pretty(&registry).map_err(|e| e.to_string())?;
+    write_atomic(&root.join("training/models.json"), &bytes)?;
+    Ok(record)
+}
+
+#[tauri::command]
+pub fn list_training_models(app: AppHandle) -> Result<Vec<TrainingModelRecord>, String> {
+    let root = app_root(&app)?;
+    let registry = training_model_registry(&root)?;
+    let mut valid = Vec::new();
+    for record in registry.models {
+        let path = match Path::new(&record.path).canonicalize() {
+            Ok(path) if path.is_dir() && path.to_string_lossy() == record.path => path,
+            _ => continue,
+        };
+        let _ = path;
+        if let Ok(inspection) = inspect_training_model(record.path.clone(), "balanced".into()) {
+            if inspection.tensor_bytes == record.file_size_bytes {
+                valid.push(record);
+            }
+        }
+    }
+    Ok(valid)
 }
 fn checkpoint_probe(root: &Path) -> Result<PathBuf, String> {
     let dir = root.join("checkpoints");
