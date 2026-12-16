@@ -2,6 +2,7 @@
 
 ## [0.9.0] - In development
 ### Added
+- CRLF boundary coverage for prepared JSONL parsing, in addition to LF-delimited multi-record coverage.
 - Prepared JSONL validation after manifest checksum/size verification: schema, UTF-8, conversation IDs, allowed roles, non-empty bounded message text, dataset/line/count limits, and manifest count consistency.
 - Unit coverage for multiple JSONL records/turns, missing assistant targets, unsupported roles, empty assistant content, malformed JSON, and empty data.
 ### Verification status
