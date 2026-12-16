@@ -54,7 +54,7 @@ Source inspection of Harpia 0.3.0's `lora.rs` shows `Run::end_epoch` passing the
 
 ### CI status for this branch
 
-Run `49825426930` passed frontend syntax but both Windows and Ubuntu jobs failed at `cargo fmt --check`; that formatting was corrected. Run `49826591335` then failed before formatting because the JSONL parser's newline byte literals were over-escaped; they were corrected and CRLF coverage was added. No CI run is currently associated with the latest branch head, so parser tests and Cargo checks remain unverified.
+Run `49825426930` passed frontend syntax but both Windows and Ubuntu jobs failed at `cargo fmt --check`; that formatting was corrected. Run `49826591335` then failed before formatting because the JSONL parser's newline byte literals were over-escaped; they were corrected and CRLF coverage was added. CI runs 49827254313 and 49827295930 failed at rustfmt line wrapping in `training.rs`; those exact changes are now committed as `a8ac7d752f8e8a6e888401a794565c65ac02a3b5`. Fresh CI must confirm formatting and run parser tests/Cargo checks.
 
 ## System detection (0.2.0)
 
