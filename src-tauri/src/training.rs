@@ -234,7 +234,9 @@ fn verify_dataset(root: &Path, id: &str) -> Result<(String, u64, u64), String> {
     if parsed.len() as u64 != manifest.counts.prepared_conversations
         || parsed_messages as u64 != manifest.counts.prepared_messages
     {
-        return Err("Prepared dataset conversation/message counts do not match its manifest.".into());
+        return Err(
+            "Prepared dataset conversation/message counts do not match its manifest.".into(),
+        );
     }
     Ok((
         manifest.source.file_name,
@@ -276,23 +278,39 @@ fn parse_prepared_jsonl(bytes: &[u8]) -> Result<Vec<PreparedConversation>, Strin
             continue;
         }
         if line.len() > MAX_PREPARED_LINE_BYTES {
-            return Err(format!("Prepared dataset line {} exceeds 8 MiB.", line_index + 1));
+            return Err(format!(
+                "Prepared dataset line {} exceeds 8 MiB.",
+                line_index + 1
+            ));
         }
         let text = std::str::from_utf8(line)
             .map_err(|e| format!("Prepared dataset line {} is not UTF-8: {e}", line_index + 1))?;
-        let conversation: PreparedConversation = serde_json::from_str(text)
-            .map_err(|e| format!("Prepared dataset line {} is invalid JSON: {e}", line_index + 1))?;
+        let conversation: PreparedConversation = serde_json::from_str(text).map_err(|e| {
+            format!(
+                "Prepared dataset line {} is invalid JSON: {e}",
+                line_index + 1
+            )
+        })?;
         if conversation.schema_version != 1 {
-            return Err(format!("Prepared dataset line {} uses an unsupported schema.", line_index + 1));
+            return Err(format!(
+                "Prepared dataset line {} uses an unsupported schema.",
+                line_index + 1
+            ));
         }
         if conversation.conversation_id.trim().is_empty()
             || conversation.conversation_id.len() > 256
             || conversation.conversation_id.chars().any(char::is_control)
         {
-            return Err(format!("Prepared dataset line {} has an invalid conversation ID.", line_index + 1));
+            return Err(format!(
+                "Prepared dataset line {} has an invalid conversation ID.",
+                line_index + 1
+            ));
         }
         if conversation.messages.len() < 2 {
-            return Err(format!("Prepared dataset line {} needs at least two messages.", line_index + 1));
+            return Err(format!(
+                "Prepared dataset line {} needs at least two messages.",
+                line_index + 1
+            ));
         }
 
         let mut has_user = false;
