@@ -5,6 +5,7 @@
 - Model-aware training-data tokenization preview using the selected HF tokenizer and model-provided Jinja chat template, with assistant-only loss masks, explicit left truncation, and sample/token safety caps.
 - Tauri command and Training UI action to preview token counts, trainable assistant tokens, skipped samples, and truncations.
 - Tokenization preview now consumes the exact verified in-memory dataset snapshot, avoiding a second read after checksum validation.
+- Added tokenizer regression tests proving assistant-only loss masks and that left truncation retains assistant targets.
 - Pinned candidate CPU LoRA SFT and data dependencies: `harpia-train 0.3.0` and `harpia-data 0.3.0`.
 - Read-only Hugging Face training-model inspection for Llama/Qwen2 causal-LM directories with tokenizer metadata and safetensors shards.
 - Conservative CPU fine-tuning memory estimate checked against the selected resource profile and currently available memory.
