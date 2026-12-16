@@ -198,6 +198,20 @@ fn verify_dataset(root: &Path, id: &str) -> Result<(String, u64, u64), String> {
     if manifest.prepared.byte_length == 0 {
         return Err("Selected prepared dataset is empty.".into());
     }
+    let source_size = fs::metadata(&source_path)
+        .map_err(|e| format!("Selected dataset source is missing: {e}"))?
+        .len();
+    if source_size != manifest.source.byte_length || source_size > 64 * 1024 * 1024 {
+        return Err("Selected dataset source size is invalid or exceeds 64 MiB.".into());
+    }
+    let prepared_size = fs::metadata(&prepared_path)
+        .map_err(|e| format!("Selected prepared dataset is missing: {e}"))?
+        .len();
+    if prepared_size != manifest.prepared.byte_length
+        || prepared_size > MAX_PREPARED_DATASET_BYTES as u64
+    {
+        return Err("Selected prepared dataset size is invalid or exceeds 128 MiB.".into());
+    }
     let source =
         fs::read(source_path).map_err(|e| format!("Selected dataset source is missing: {e}"))?;
     let prepared = fs::read(prepared_path)
