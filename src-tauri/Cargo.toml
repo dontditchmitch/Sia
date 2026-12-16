@@ -10,7 +10,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 llama-rs = { version = "=0.24.0", default-features = false, features = ["cpu"] }
-harpia-data = { version = "=0.3.0", features = ["tokenizers"] }
+harpia-data = "=0.3.0"
 harpia-train = "=0.3.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
