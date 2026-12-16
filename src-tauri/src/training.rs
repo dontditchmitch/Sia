@@ -173,7 +173,10 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     }
     result
 }
-fn verify_dataset(root: &Path, id: &str) -> Result<(String, u64, u64), String> {
+fn verify_dataset(
+    root: &Path,
+    id: &str,
+) -> Result<(String, u64, u64, Vec<PreparedConversation>), String> {
     let manifest_path = root
         .join("datasets/manifests")
         .join(format!("{id}.manifest.json"));
@@ -244,6 +247,7 @@ fn verify_dataset(root: &Path, id: &str) -> Result<(String, u64, u64), String> {
         manifest.source.file_name,
         manifest.counts.prepared_conversations,
         manifest.counts.prepared_messages,
+        parsed,
     ))
 }
 const MAX_PREPARED_DATASET_BYTES: usize = 128 * 1024 * 1024;
@@ -476,13 +480,7 @@ pub fn preview_training_data(
     }
 
     let root = app_root(&app)?;
-    let (_, _, _) = verify_dataset(&root, &dataset_id)?;
-    let prepared_path = root
-        .join("datasets/prepared")
-        .join(format!("{dataset_id}.jsonl"));
-    let prepared = fs::read(&prepared_path)
-        .map_err(|e| format!("Could not read verified prepared dataset: {e}"))?;
-    let conversations = parse_prepared_jsonl(&prepared)?;
+    let (_, _, _, conversations) = verify_dataset(&root, &dataset_id)?;
 
     // Reuse the same strict model-directory checks used by the model inspector.
     let inspection = inspect_training_model(model_path, "balanced".into())?;
@@ -618,7 +616,7 @@ pub fn create_training_plan(
         return Err("Resource profile must be efficiency, balanced, or performance.".into());
     }
     let root = app_root(&app)?;
-    let (dataset_name, conversations, messages) = verify_dataset(&root, &config.dataset_id)?;
+    let (dataset_name, conversations, messages, _) = verify_dataset(&root, &config.dataset_id)?;
     let model = verify_model(&root, &config.model_id)?;
     let resource = crate::resource::inspect(&profile);
     let estimated = estimate_memory(
