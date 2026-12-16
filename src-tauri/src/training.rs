@@ -1,5 +1,12 @@
-use harpia_core::{traits::{ChatTemplate, Tokenizer}, types::{Message, Role}};
-use harpia_data::{pack::TokenizedSample, template::{JinjaChatTemplate, PLAIN, loss_mask}, tokenize::HfTokenizer};
+use harpia_core::{
+    traits::{ChatTemplate, Tokenizer},
+    types::{Message, Role},
+};
+use harpia_data::{
+    pack::TokenizedSample,
+    template::{loss_mask, JinjaChatTemplate, PLAIN},
+    tokenize::HfTokenizer,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
