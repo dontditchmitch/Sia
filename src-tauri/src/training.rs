@@ -1,3 +1,5 @@
+use harpia_core::{traits::{ChatTemplate, Tokenizer}, types::{Message, Role}};
+use harpia_data::{pack::TokenizedSample, template::{JinjaChatTemplate, loss_mask}, tokenize::HfTokenizer};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -356,6 +358,162 @@ fn parse_prepared_jsonl(bytes: &[u8]) -> Result<Vec<PreparedConversation>, Strin
         return Err("Prepared dataset contains no conversations.".into());
     }
     Ok(conversations)
+}
+
+const MAX_TOKENIZED_SAMPLES: usize = 50_000;
+const MAX_TOKENIZED_TOKENS: usize = 8_000_000;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrainingDataPreview {
+    pub dataset_id: String,
+    pub model_path: String,
+    pub conversations: usize,
+    pub tokenized_samples: usize,
+    pub skipped_without_targets: usize,
+    pub truncated_samples: usize,
+    pub total_tokens: usize,
+    pub trainable_tokens: usize,
+    pub sequence_length: usize,
+    pub tokenizer_vocab_size: usize,
+    pub template_source: String,
+    pub warnings: Vec<String>,
+}
+
+/// Render each prepared conversation with the model's own tokenizer_config chat template,
+/// then derive assistant-only token masks from the template's assistant byte spans.
+fn tokenize_prepared_conversations(
+    conversations: &[PreparedConversation],
+    tokenizer: &HfTokenizer,
+    template: &JinjaChatTemplate,
+    sequence_length: usize,
+) -> Result<(Vec<TokenizedSample>, usize, usize), String> {
+    if !(128..=MAX_SEQUENCE as usize).contains(&sequence_length)
+        || !sequence_length.is_power_of_two()
+    {
+        return Err("Sequence length must be a power of two between 128 and 2048.".into());
+    }
+
+    let mut samples = Vec::new();
+    let mut skipped_without_targets = 0usize;
+    let mut truncated_samples = 0usize;
+    let mut total_tokens = 0usize;
+
+    for conversation in conversations {
+        let messages: Vec<Message> = conversation.messages.iter().map(|message| {
+            let role = match message.role.as_str() {
+                "user" => Role::User,
+                "assistant" => Role::Assistant,
+                _ => unreachable!("prepared JSONL parser rejects other roles"),
+            };
+            Message::new(role, message.content.clone())
+        }).collect();
+
+        let rendered = template.render_with_spans(&messages)
+            .map_err(|e| format!("Chat template failed for conversation '{}': {e}", conversation.conversation_id))?;
+        if rendered.assistant_spans.is_empty() {
+            skipped_without_targets += 1;
+            continue;
+        }
+        // Chat templates already emit model special tokens; do not add a second BOS/EOS layer.
+        let encoding = tokenizer.encode(&rendered.text, false)
+            .map_err(|e| format!("Tokenizer failed for conversation '{}': {e}", conversation.conversation_id))?;
+        if encoding.ids.len() != encoding.offsets.len() {
+            return Err("Tokenizer returned mismatched token and offset counts.".into());
+        }
+        let mut mask = loss_mask(&encoding.offsets, &rendered.assistant_spans);
+        let mut ids = encoding.ids;
+        if ids.len() > sequence_length {
+            let start = ids.len() - sequence_length;
+            ids = ids.split_off(start);
+            mask = mask.split_off(start);
+            truncated_samples += 1;
+        }
+        if ids.len() < 2 || mask.iter().skip(1).all(|target| !target) {
+            skipped_without_targets += 1;
+            continue;
+        }
+        total_tokens = total_tokens.checked_add(ids.len())
+            .ok_or("Token count overflowed.")?;
+        if total_tokens > MAX_TOKENIZED_TOKENS {
+            return Err("Tokenized dataset exceeds the 8-million-token safety limit. Split the dataset or use fewer conversations.".into());
+        }
+        samples.push(TokenizedSample { ids, loss_mask: mask });
+        if samples.len() > MAX_TOKENIZED_SAMPLES {
+            return Err("Tokenized dataset exceeds the 50,000-sample safety limit. Split the dataset before training.".into());
+        }
+    }
+    if samples.is_empty() {
+        return Err("No conversations contain assistant target tokens after applying the model chat template.".into());
+    }
+    Ok((samples, skipped_without_targets, truncated_samples))
+}
+
+#[tauri::command]
+pub fn preview_training_data(
+    app: AppHandle,
+    dataset_id: String,
+    model_path: String,
+    sequence_length: u32,
+) -> Result<TrainingDataPreview, String> {
+    if !valid_id(&dataset_id) {
+        return Err("Choose a valid prepared dataset.".into());
+    }
+    if !(128..=MAX_SEQUENCE).contains(&sequence_length) || !sequence_length.is_power_of_two() {
+        return Err("Sequence length must be a power of two between 128 and 2048.".into());
+    }
+
+    let root = app_root(&app)?;
+    let (_, _, _) = verify_dataset(&root, &dataset_id)?;
+    let prepared_path = root.join("datasets/prepared").join(format!("{dataset_id}.jsonl"));
+    let prepared = fs::read(&prepared_path)
+        .map_err(|e| format!("Could not read verified prepared dataset: {e}"))?;
+    let conversations = parse_prepared_jsonl(&prepared)?;
+
+    // Reuse the same strict model-directory checks used by the model inspector.
+    let inspection = inspect_training_model(model_path, "balanced".into())?;
+    let model_dir = PathBuf::from(&inspection.path);
+    let tokenizer_path = model_dir.join("tokenizer.json");
+    let tokenizer = HfTokenizer::from_file(&tokenizer_path)
+        .map_err(|e| format!("Could not load model tokenizer.json: {e}"))?;
+    let template_path = model_dir.join("tokenizer_config.json");
+    let template = JinjaChatTemplate::from_tokenizer_config(&template_path)
+        .map_err(|e| format!("Model chat_template is missing or unsupported in tokenizer_config.json: {e}"))?;
+
+    let (samples, skipped_without_targets, truncated_samples) =
+        tokenize_prepared_conversations(&conversations, &tokenizer, &template, sequence_length as usize)?;
+    let total_tokens: usize = samples.iter().map(|sample| sample.ids.len()).sum();
+    let trainable_tokens: usize = samples.iter()
+        .map(|sample| sample.loss_mask.iter().skip(1).filter(|target| **target).count())
+        .sum();
+    if trainable_tokens == 0 {
+        return Err("The model template/tokenizer produced no trainable assistant tokens.".into());
+    }
+    let mut warnings = vec![
+        "This previews tokenization only; no optimizer is started and no model weights are changed.".to_owned(),
+        "Long conversations are truncated from the left to retain the most recent context and assistant target.".to_owned(),
+        "Tokenizer and chat template are loaded from the selected model directory; no generic fallback template is used.".to_owned(),
+    ];
+    if truncated_samples > 0 {
+        warnings.push(format!("{truncated_samples} conversations were left-truncated to {sequence_length} tokens."));
+    }
+    if skipped_without_targets > 0 {
+        warnings.push(format!("{skipped_without_targets} conversations were skipped because no assistant target tokens remained."));
+    }
+    Ok(TrainingDataPreview {
+        dataset_id,
+        model_path: inspection.path,
+        conversations: conversations.len(),
+        tokenized_samples: samples.len(),
+        skipped_without_targets,
+        truncated_samples,
+        total_tokens,
+        trainable_tokens,
+        sequence_length: sequence_length as usize,
+        tokenizer_vocab_size: tokenizer.vocab_size(),
+        template_source: "tokenizer_config.json:chat_template".into(),
+        warnings,
+    })
 }
 
 fn verify_model(root: &Path, id: &str) -> Result<ModelRecord, String> {
