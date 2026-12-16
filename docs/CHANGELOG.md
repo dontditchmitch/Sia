@@ -5,7 +5,7 @@
 ### Limitations and integration boundary
 - Dependency selection is not training integration. Sia does not yet call the backend, tokenize prepared JSONL for training, execute optimizer steps, report live progress, or create Sia-managed checkpoints.
 - Harpia 0.3.0 documents Rust 1.94 as its MSRV (Candle 0.11); the CI uses latest stable Rust.
-- Harpia documents no LoRA dropout during training and no optimizer-moment checkpointing. Resume restores the backend's documented state, not the complete optimizer state; Sia must disclose this.
+- Harpia documents no LoRA dropout during training. Its crate overview and checkpoint-module docs conflict on optimizer-moment persistence; inspect the implementation before claiming resume guarantees.
 - PEFT adapter export does not mean the existing GGUF inference runtime can load the adapter. That bridge is not implemented.
 - No compile, test, model-run, or performance result is claimed for the newly added backend dependencies yet.
 
