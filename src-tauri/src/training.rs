@@ -845,9 +845,10 @@ fn prepare_training_samples(
     let (_, _, _, conversations) = verify_dataset(root, &plan.dataset_id)?;
     let model = verify_model(root, &plan.model_id)?;
     let inspection = inspect_training_model(model.path.clone(), "balanced".into())?;
-    if !inspection.likely_to_fit || !plan.likely_to_fit {
+    let current_resources = crate::resource::inspect("balanced");
+    if !plan.likely_to_fit || plan.estimated_memory_bytes > current_resources.available_memory_bytes {
         return Err(
-            "Training was blocked by the conservative resource gate. Reduce model size, batch size, or sequence length before starting.".into(),
+            "Training was blocked by the conservative resource gate or currently available memory. Reduce model size, gradient accumulation, or sequence length before starting.".into(),
         );
     }
     let model_dir = PathBuf::from(&inspection.path);
