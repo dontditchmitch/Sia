@@ -2,7 +2,7 @@ name: Sia CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "0.9.0-cpu-lora-training"]
   pull_request:
     branches: [main]
 
