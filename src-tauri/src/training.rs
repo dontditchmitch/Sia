@@ -1182,6 +1182,64 @@ pub fn list_training_plans(app: AppHandle) -> Result<Vec<TrainingPlan>, String> 
     Ok(plans)
 }
 
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrainedAdapterRecord {
+    pub id: String,
+    pub plan_id: String,
+    pub name: String,
+    pub base_model_id: String,
+    pub base_model_name: String,
+    pub architecture: String,
+    pub adapter_directory: String,
+    pub completed_at: u64,
+}
+
+#[tauri::command]
+pub fn list_trained_adapters(app: AppHandle) -> Result<Vec<TrainedAdapterRecord>, String> {
+    let root = app_root(&app)?;
+    let runs_root = root.join("training/runs");
+    if !runs_root.exists() {
+        return Ok(Vec::new());
+    }
+    let canonical_runs_root = runs_root
+        .canonicalize()
+        .map_err(|error| format!("Could not resolve training runs directory: {error}"))?;
+    let plans = list_training_plans(app)?;
+    let mut adapters = Vec::new();
+
+    for plan in plans.into_iter().filter(|plan| plan.status == "completed") {
+        let output = runs_root.join(&plan.id);
+        let canonical_output = match output.canonicalize() {
+            Ok(path) if path.starts_with(&canonical_runs_root) && path.is_dir() => path,
+            _ => continue,
+        };
+        let artifacts_valid = ["adapter_config.json", "adapter_model.safetensors", "train.json"]
+            .iter()
+            .all(|name| {
+                fs::metadata(canonical_output.join(name))
+                    .map(|metadata| metadata.is_file() && metadata.len() > 0)
+                    .unwrap_or(false)
+            });
+        if !artifacts_valid {
+            continue;
+        }
+        adapters.push(TrainedAdapterRecord {
+            id: plan.id.clone(),
+            plan_id: plan.id,
+            name: format!("{} · fine-tuned", plan.model_name),
+            base_model_id: plan.model_id,
+            base_model_name: plan.model_name,
+            architecture: plan.model_architecture,
+            adapter_directory: canonical_output.to_string_lossy().into_owned(),
+            completed_at: plan.created_at,
+        });
+    }
+    adapters.sort_by(|a, b| b.completed_at.cmp(&a.completed_at));
+    Ok(adapters)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
