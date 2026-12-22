@@ -218,3 +218,7 @@
 ### Source recovery correction (2026-12-22)
 - The first restoration of `training.rs` still omitted the closing fields and delimiters of `inspect_training_model`, so the fresh Windows and Ubuntu runs failed at `cargo fmt` before tests or Cargo checks.
 - Restored the exact function tail from the preceding verified branch revision in commit `fbeae08`. Fresh CI is required; Rust validation remains unconfirmed.
+
+### Rust formatting follow-up (2026-12-22)
+- The corrected source parsed, but CI's formatting check found two rustfmt-only differences in `training.rs` (an extra blank line and a wrapped mutex-lock expression). Both were corrected in commit `2bda04b`.
+- The latest CI run had frontend syntax passing; Rust tests and Cargo checks were skipped because formatting failed. A fresh run against `2bda04b` is required.
