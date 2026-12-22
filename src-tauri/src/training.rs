@@ -1128,6 +1128,50 @@ mod tests {
     use super::*;
 
     #[test]
+    fn legacy_training_plans_default_to_balanced_resource_profile() {
+        let plan = TrainingPlan {
+            schema_version: PLAN_SCHEMA,
+            id: "plan-1".into(),
+            created_at: 1,
+            status: "ready_to_train".into(),
+            dataset_id: "dataset-1".into(),
+            dataset_name: "Dataset".into(),
+            dataset_conversations: 1,
+            dataset_messages: 2,
+            model_id: "model-1".into(),
+            model_name: "Model".into(),
+            model_architecture: "llama".into(),
+            model_bytes: 1024,
+            config: TrainingConfig {
+                dataset_id: "dataset-1".into(),
+                model_id: "model-1".into(),
+                epochs: 1,
+                batch_size: 1,
+                sequence_length: 128,
+                learning_rate: 0.0002,
+                checkpoint_every_steps: 100,
+            },
+            estimated_memory_bytes: 2048,
+            safe_memory_budget_bytes: 4096,
+            available_memory_bytes: 8192,
+            resource_profile: "performance".into(),
+            likely_to_fit: true,
+            checkpoint_directory: "checkpoints".into(),
+            checkpoint_retention: 2,
+            checkpoint_strategy: "epoch".into(),
+            execution_started: false,
+            progress_percent: 0,
+            progress_stage: "ready".into(),
+            completed_preflight_steps: Vec::new(),
+            warnings: Vec::new(),
+        };
+        let mut value = serde_json::to_value(plan).unwrap();
+        value.as_object_mut().unwrap().remove("resourceProfile");
+        let restored: TrainingPlan = serde_json::from_value(value).unwrap();
+        assert_eq!(restored.resource_profile, "balanced");
+    }
+
+    #[test]
     fn training_job_status_serializes_for_frontend_polling() {
         let status = TrainingJobStatus {
             job_id: "job-1".into(),
