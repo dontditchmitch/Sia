@@ -32,7 +32,7 @@
           <div class="chat-toolbar">
             <div class="chat-model-controls">
               <label class="field-label" for="chat-model-select">Local model</label>
-              <select id="chat-model-select" class="field-control"><option value="">No registered training models</option></select>
+              <select id="chat-model-select" class="field-control"><option value="">No imported GGUF models</option></select><label class="field-label" for="chat-adapter-select">Trained adapter</label><select id="chat-adapter-select" class="field-control"><option value="">Use GGUF model</option></select>
               <button id="load-chat-model" class="primary-button">Load model</button>
               <button id="unload-chat-model" class="secondary-button" disabled>Unload</button>
             </div>
@@ -40,7 +40,7 @@
           </div>
           <div class="conversation-controls"><label class="field-label" for="conversation-select">Conversation history</label><select id="conversation-select" class="field-control"><option value="">New conversation</option></select><button id="new-conversation" class="secondary-button" type="button">New chat</button><label class="restore-context-option"><input id="restore-context" type="checkbox" checked> Restore recent context</label><span id="conversation-note" class="muted small-note" role="status">Conversations are saved locally.</span></div>
           <div id="chat-transcript" class="chat-transcript" role="log" aria-live="polite" aria-relevant="additions">
-            <div class="chat-empty"><div class="welcome-icon">S</div><h2>Start a conversation</h2><p class="muted">Load a compatible local GGUF model to begin. Prompts and generation run on this computer using the CPU backend.</p></div>
+            <div class="chat-empty"><div class="welcome-icon">S</div><h2>Start a conversation</h2><p class="muted">Load a local GGUF model or a completed Hugging Face LoRA adapter to begin. Inference runs locally on the CPU.</p></div>
           </div>
           <form id="chat-form" class="chat-composer">
             <textarea id="chat-input" rows="2" maxlength="16384" placeholder="Message Sia…" aria-label="Message" disabled></textarea>
