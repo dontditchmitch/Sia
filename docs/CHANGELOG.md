@@ -228,3 +228,9 @@
 - Frontend syntax, Windows and Ubuntu `cargo fmt --check`, Rust unit tests, and Cargo application checks all passed.
 - This resolves the formatting/source-recovery CI failures recorded above. It does not validate a packaged desktop build, actual CPU training against a real Hugging Face model, adapter inference, or checkpoint recovery at runtime.
 - PR #6 remains a draft; no merge to `main` was performed.
+
+### Hugging Face inference foundation (2026-12-22)
+- Added pinned `harpia-local 0.3.0` dependency and an isolated CPU Hugging Face inference wrapper supporting Llama/Qwen2 base directories with optional PEFT LoRA adapter loading.
+- Added validation for canonical model/adapter directories, required adapter artifacts, chat-template rendering, tokenization, and bounded generation length.
+- Added tiny Qwen2 CPU runtime tests for load/generation and invalid adapter/request handling. These tests await CI on the new commits.
+- The runtime wrapper is not yet connected to Chat's active backend, model selection, or persisted conversation flow. GGUF chat remains unchanged. Real trained-adapter validation remains outstanding.
