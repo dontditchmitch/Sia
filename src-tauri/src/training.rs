@@ -913,7 +913,7 @@ fn run_training_job(
 
         for epoch in 1..=plan.config.epochs {
             if cancel.load(Ordering::Acquire) {
-                plan.status = "cancelled";
+                plan.status = "cancelled".into();
                 plan.progress_stage = format!("Cancelled before epoch {epoch}");
                 plan.warnings.push("Cancellation is honored between Harpia epoch checkpoints; the last completed epoch remains resumable.".into());
                 save_training_plan(&root, &plan)?;
