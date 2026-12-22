@@ -1182,20 +1182,22 @@ pub fn list_training_plans(app: AppHandle) -> Result<Vec<TrainingPlan>, String> 
     Ok(plans)
 }
 
-
-
 fn has_valid_adapter_artifacts(directory: &Path) -> bool {
-    ["adapter_config.json", "adapter_model.safetensors", "train.json"]
-        .iter()
-        .all(|name| {
-            let path = match directory.join(name).canonicalize() {
-                Ok(path) if path.starts_with(directory) => path,
-                _ => return false,
-            };
-            fs::metadata(path)
-                .map(|metadata| metadata.is_file() && metadata.len() > 0)
-                .unwrap_or(false)
-        })
+    [
+        "adapter_config.json",
+        "adapter_model.safetensors",
+        "train.json",
+    ]
+    .iter()
+    .all(|name| {
+        let path = match directory.join(name).canonicalize() {
+            Ok(path) if path.starts_with(directory) => path,
+            _ => return false,
+        };
+        fs::metadata(path)
+            .map(|metadata| metadata.is_file() && metadata.len() > 0)
+            .unwrap_or(false)
+    })
 }
 
 #[cfg(test)]
