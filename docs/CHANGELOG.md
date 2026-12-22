@@ -222,3 +222,9 @@
 ### Rust formatting follow-up (2026-12-22)
 - The corrected source parsed, but CI's formatting check found two rustfmt-only differences in `training.rs` (an extra blank line and a wrapped mutex-lock expression). Both were corrected in commit `2bda04b`.
 - The latest CI run had frontend syntax passing; Rust tests and Cargo checks were skipped because formatting failed. A fresh run against `2bda04b` is required.
+
+### Cross-platform CI verification (2026-12-22)
+- GitHub Actions run **51176520044** completed successfully for PR #6 at head `42c441bf37b8064d546d71cd4e6844484188dc2a`.
+- Frontend syntax, Windows and Ubuntu `cargo fmt --check`, Rust unit tests, and Cargo application checks all passed.
+- This resolves the formatting/source-recovery CI failures recorded above. It does not validate a packaged desktop build, actual CPU training against a real Hugging Face model, adapter inference, or checkpoint recovery at runtime.
+- PR #6 remains a draft; no merge to `main` was performed.
