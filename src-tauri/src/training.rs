@@ -7,7 +7,7 @@ use harpia_data::{
     template::{loss_mask, JinjaChatTemplate, PLAIN},
     tokenize::HfTokenizer,
 };
-use harpia_train::{train_lora_sft, LoraConfig, LoraTrainConfig, Schedule};
+use harpia_train::{optim::Schedule, train_lora_sft, LoraConfig, LoraTrainConfig};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -922,7 +922,7 @@ fn run_training_job(
 
             let cfg = LoraTrainConfig {
                 lora: LoraConfig::default(),
-                epochs: epoch as usize,
+                epochs: plan.config.epochs as usize,
                 grad_accum: plan.config.batch_size as usize,
                 lr: plan.config.learning_rate,
                 weight_decay: 0.0,
@@ -933,7 +933,7 @@ fn run_training_job(
                 seed: 42,
                 save_merged: false,
                 beta: 0.1,
-                resume: epoch > 1,
+                resume: true,
                 stop_after: Some(epoch as usize),
             };
             let job_id_for_callback = job_id.clone();
