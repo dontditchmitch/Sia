@@ -23,9 +23,9 @@ impl HfRuntime {
 
         let adapter = adapter
             .map(|path| {
-                let canonical = path
-                    .canonicalize()
-                    .map_err(|error| format!("Could not resolve PEFT adapter directory: {error}"))?;
+                let canonical = path.canonicalize().map_err(|error| {
+                    format!("Could not resolve PEFT adapter directory: {error}")
+                })?;
                 if !canonical.is_dir() {
                     return Err("PEFT adapter path must be a directory.".into());
                 }
