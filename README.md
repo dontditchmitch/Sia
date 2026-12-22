@@ -151,3 +151,14 @@ The initial 0.6.0 CI run (**49629109456**) exposed a formatting issue. It was co
 - [0.6.1 persistent conversations update dump](docs/update-dumps/v0.6.1-persistent-conversations.md)
 
 No license has been selected yet. Public visibility does not itself grant reuse rights.
+
+
+## Chat backends: GGUF and trained Hugging Face adapters
+
+Chat now supports two local CPU inference paths:
+- **GGUF:** the existing imported GGUF model library and llama-rs chat engine.
+- **Hugging Face + LoRA:** a registered local Llama/Qwen2 safetensors base model paired with a completed Sia LoRA training run. Sia loads the PEFT adapter through Harpia's CPU runtime.
+
+Completed adapters appear in the Chat **Trained adapter** selector. Choosing one creates a conversation bound to its base-model ID and adapter ID. The saved conversation retains that backend identity; switching to a different conversation unloads the active model to avoid mixing contexts. The context-restoration toggle controls whether recent saved turns are supplied to Hugging Face generation. GGUF conversations retain their existing restoration path.
+
+This integration is newly implemented and awaits the current Windows/Ubuntu CI run. Tiny Qwen2 fixture tests exercise runtime plumbing only; no real trained adapter has yet been validated end-to-end. CPU memory use can be substantial, particularly because the current Harpia inference path loads FP32 weights. GGUF remains available as before.
