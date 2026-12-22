@@ -124,7 +124,7 @@ Resource estimates are advisory approximations. They do not guarantee that a mod
 
 ## Validation status
 
-GitHub Actions run **49658547355** passed frontend syntax and Windows/Ubuntu Rust formatting, unit tests, and Cargo check for 0.8.0. No local Rust build, packaged desktop build, interactive preflight, or actual training run is claimed.
+Sia 0.9.0 CPU LoRA execution is implemented on this branch, but CI has not passed yet. Run **51163404962** failed during Rust formatting because `training.rs` had been truncated during a formatting-only edit; the missing tests and model-inspection tail have since been restored in commit `ee4ff7d`. A fresh CI run is required. No successful Rust tests/Cargo check, packaged desktop build, interactive preflight, or actual training run is claimed.
 
 
 The 0.5.0 PR was merged into `main` with merge commit `5ea23ad0ad0162421e17a0e38420dae094ee43e0`. GitHub Actions run **49626947141** passed on Windows and Ubuntu, including icon generation, Rust formatting, Rust tests, Cargo check, and frontend syntax. This does not cover packaged installer creation or interactive desktop inference.
