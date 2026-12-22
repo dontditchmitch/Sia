@@ -34,7 +34,7 @@ The training preflight now re-parses the prepared JSONL after verifying the mani
 
 The prepared JSONL format contains schemaVersion, conversationId, and ordered user/assistant messages. Sia renders each conversation with the selected model's Jinja chat template, tokenizes with that model's tokenizer, and creates assistant-only loss masks. The exact model-provided template is required; Sia does not silently substitute ChatML or Llama 3 defaults.
 
-CI run 49825426930 exposed formatting differences, which were corrected. The next run, 49826591335, failed before formatting because two JSONL byte delimiters were over-escaped; these were corrected and CRLF coverage was added. CI runs 49827254313 and 49827295930 still failed at rustfmt line wrapping in `training.rs`; those exact formatting changes are now committed as `a8ac7d752f8e8a6e888401a794565c65ac02a3b5`. A fresh CI run must confirm formatting and proceed to Rust tests and Cargo compilation.
+CI run 49825426930 exposed formatting differences, which were corrected. The earlier parser/tokenizer CI runs exposed and corrected formatting and JSONL fixture issues. The CPU LoRA execution commits have not yet produced a new GitHub Actions run. The CI workflow now also listens for pushes to `0.9.0-cpu-lora-training`, in addition to PR updates, to make branch validation explicit. If no run appears, repository Actions settings or workflow permissions need investigation.
 
 ## Training model compatibility inspection (0.9.0 development)
 
