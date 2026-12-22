@@ -1,0 +1,153 @@
+use harpia_core::traits::{GenerationParams, Tokenizer};
+use harpia_core::types::Message;
+use harpia_local::{DType, Device, TextGenerator};
+use std::path::{Path, PathBuf};
+
+/// CPU Hugging Face inference runtime with an optional PEFT LoRA adapter.
+pub struct HfRuntime {
+    generator: TextGenerator,
+    base_model: PathBuf,
+    adapter: Option<PathBuf>,
+}
+
+impl HfRuntime {
+    /// Load a local Llama/Qwen2 base model and optionally merge a PEFT LoRA adapter.
+    /// Both directories are canonicalized before they are passed to Harpia.
+    pub fn load(base_model: &Path, adapter: Option<&Path>) -> Result<Self, String> {
+        let base_model = base_model
+            .canonicalize()
+            .map_err(|error| format!("Could not resolve Hugging Face base model: {error}"))?;
+        if !base_model.is_dir() {
+            return Err("Hugging Face base model must be a directory.".into());
+        }
+
+        let adapter = adapter
+            .map(|path| {
+                let canonical = path
+                    .canonicalize()
+                    .map_err(|error| format!("Could not resolve PEFT adapter directory: {error}"))?;
+                if !canonical.is_dir() {
+                    return Err("PEFT adapter path must be a directory.".into());
+                }
+                for required in ["adapter_config.json", "adapter_model.safetensors"] {
+                    let file = canonical.join(required);
+                    let metadata = std::fs::metadata(&file)
+                        .map_err(|error| format!("Adapter is missing {required}: {error}"))?;
+                    if !metadata.is_file() || metadata.len() == 0 {
+                        return Err(format!("Adapter file {required} is empty or invalid."));
+                    }
+                }
+                Ok(canonical)
+            })
+            .transpose()?;
+
+        let generator = TextGenerator::load_with_adapter(
+            &base_model,
+            adapter.as_deref(),
+            &Device::Cpu,
+            DType::F32,
+        )
+        .map_err(|error| format!("Could not load local Hugging Face model/adapter: {error}"))?;
+
+        Ok(Self {
+            generator,
+            base_model,
+            adapter,
+        })
+    }
+
+    /// Generate one reply from the supplied model-native chat messages.
+    pub fn generate(&self, messages: &[Message], max_new_tokens: u32) -> Result<String, String> {
+        if messages.is_empty() {
+            return Err("At least one chat message is required.".into());
+        }
+        if !(1..=2048).contains(&max_new_tokens) {
+            return Err("Generation length must be between 1 and 2,048 tokens.".into());
+        }
+        let prompt = self
+            .generator
+            .render_chat(messages)
+            .map_err(|error| format!("Could not render the model chat template: {error}"))?;
+        let encoding = self
+            .generator
+            .tokenizer()
+            .encode(&prompt, false)
+            .map_err(|error| format!("Could not tokenize the chat prompt: {error}"))?;
+        let params = GenerationParams {
+            max_new_tokens,
+            ..self.generator.default_params()
+        };
+        self.generator
+            .generate_with(&encoding.ids, &params, None, |_| {})
+            .map(|result| result.text)
+            .map_err(|error| format!("Local Hugging Face generation failed: {error}"))
+    }
+
+    pub fn base_model_path(&self) -> &Path {
+        &self.base_model
+    }
+
+    pub fn adapter_path(&self) -> Option<&Path> {
+        self.adapter.as_deref()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use harpia_core::types::Message;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temporary_directory() -> PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        std::env::temp_dir().join(format!("sia-hf-runtime-{}-{stamp}", std::process::id()))
+    }
+
+    #[test]
+    fn loads_and_generates_with_tiny_cpu_qwen2_fixture() {
+        let root = temporary_directory();
+        let model = root.join("model");
+        std::fs::create_dir_all(&model).unwrap();
+        harpia_local::testing::qwen2(&model).unwrap();
+
+        let runtime = HfRuntime::load(&model, None).unwrap();
+        assert_eq!(runtime.base_model_path(), model.canonicalize().unwrap());
+        let reply = runtime.generate(&[Message::user("hello")], 4);
+        assert!(reply.is_ok(), "CPU generation should complete: {reply:?}");
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rejects_missing_adapter_artifacts_before_loading() {
+        let root = temporary_directory();
+        let model = root.join("model");
+        let adapter = root.join("adapter");
+        std::fs::create_dir_all(&model).unwrap();
+        std::fs::create_dir_all(&adapter).unwrap();
+        harpia_local::testing::qwen2(&model).unwrap();
+
+        let result = HfRuntime::load(&model, Some(&adapter));
+        assert!(result.unwrap_err().contains("adapter_config.json"));
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rejects_empty_chat_and_out_of_range_generation_length() {
+        let root = temporary_directory();
+        let model = root.join("model");
+        std::fs::create_dir_all(&model).unwrap();
+        harpia_local::testing::qwen2(&model).unwrap();
+        let runtime = HfRuntime::load(&model, None).unwrap();
+
+        assert!(runtime.generate(&[], 4).is_err());
+        assert!(runtime.generate(&[Message::user("hello")], 0).is_err());
+        assert!(runtime.generate(&[Message::user("hello")], 2049).is_err());
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
