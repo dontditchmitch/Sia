@@ -1193,7 +1193,7 @@ pub struct TrainedAdapterRecord {
     pub base_model_name: String,
     pub architecture: String,
     pub adapter_directory: String,
-    pub completed_at: u64,
+    pub plan_created_at: u64,
 }
 
 #[tauri::command]
@@ -1233,10 +1233,10 @@ pub fn list_trained_adapters(app: AppHandle) -> Result<Vec<TrainedAdapterRecord>
             base_model_name: plan.model_name,
             architecture: plan.model_architecture,
             adapter_directory: canonical_output.to_string_lossy().into_owned(),
-            completed_at: plan.created_at,
+            plan_created_at: plan.created_at,
         });
     }
-    adapters.sort_by(|a, b| b.completed_at.cmp(&a.completed_at));
+    adapters.sort_by(|a, b| b.plan_created_at.cmp(&a.plan_created_at));
     Ok(adapters)
 }
 
