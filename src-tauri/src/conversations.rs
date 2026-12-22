@@ -10,7 +10,9 @@ use tauri::{AppHandle, Manager};
 
 pub const CONVERSATION_SCHEMA_VERSION: u32 = 1;
 
-fn default_backend() -> String { "gguf".to_owned() }
+fn default_backend() -> String {
+    "gguf".to_owned()
+}
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -89,7 +91,12 @@ fn validate(conversation: &Conversation) -> Result<(), String> {
         || conversation.model_name.trim().is_empty()
         || !matches!(conversation.backend.as_str(), "gguf" | "huggingface")
         || (conversation.backend == "gguf" && conversation.adapter_id.is_some())
-        || (conversation.backend == "huggingface" && conversation.adapter_id.as_deref().map(str::is_empty).unwrap_or(true))
+        || (conversation.backend == "huggingface"
+            && conversation
+                .adapter_id
+                .as_deref()
+                .map(str::is_empty)
+                .unwrap_or(true))
         || conversation.model_name.len() > 200
         || conversation.title.len() > 200
         || conversation.messages.len() > 100_000
@@ -219,7 +226,6 @@ pub fn create_conversation(
     write_atomic(&path, &conversation)?;
     Ok(conversation)
 }
-
 
 #[tauri::command]
 pub fn create_hf_conversation(
