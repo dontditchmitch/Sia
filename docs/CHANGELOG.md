@@ -207,3 +207,8 @@
 [0.3.0]: https://github.com/dontditchmitch/Sia/releases/tag/v0.3.0
 [0.2.0]: https://github.com/dontditchmitch/Sia/releases/tag/v0.2.0
 [0.1.0]: https://github.com/dontditchmitch/Sia/releases/tag/v0.1.0
+
+
+### CI follow-up (2026-12-22)
+- Updated `.github/workflows/ci.yml` so pushes to `0.9.0-cpu-lora-training` trigger the same Windows/Ubuntu Rust checks and frontend syntax validation as pushes to `main`; pull requests targeting `main` remain covered.
+- The latest branch commit still has no workflow runs or combined status checks reported by GitHub. Do not treat the workflow change as validation; repository Actions settings/permissions may need review.
