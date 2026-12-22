@@ -98,6 +98,8 @@ pub struct TrainingPlan {
     pub estimated_memory_bytes: u64,
     pub safe_memory_budget_bytes: u64,
     pub available_memory_bytes: u64,
+    #[serde(default = "default_resource_profile")]
+    pub resource_profile: String,
     pub likely_to_fit: bool,
     pub checkpoint_directory: String,
     pub checkpoint_retention: u32,
@@ -169,6 +171,10 @@ struct Artifact {
 struct DatasetCounts {
     prepared_conversations: u64,
     prepared_messages: u64,
+}
+
+fn default_resource_profile() -> String {
+    "balanced".to_owned()
 }
 
 fn valid_profile(profile: &str) -> bool {
@@ -795,6 +801,7 @@ pub fn create_training_plan(
         estimated_memory_bytes: estimated,
         safe_memory_budget_bytes: resource.safe_memory_budget_bytes,
         available_memory_bytes: resource.available_memory_bytes,
+        resource_profile: profile,
         likely_to_fit: fits,
         checkpoint_directory: checkpoint_dir.to_string_lossy().into_owned(),
         checkpoint_retention: 2,
@@ -845,8 +852,8 @@ fn prepare_training_samples(
     let (_, _, _, conversations) = verify_dataset(root, &plan.dataset_id)?;
     let model = verify_model(root, &plan.model_id)?;
     let inspection = inspect_training_model(model.path.clone(), "balanced".into())?;
-    let current_resources = crate::resource::inspect("balanced");
-    if !plan.likely_to_fit || plan.estimated_memory_bytes > current_resources.available_memory_bytes {
+    let current_resources = crate::resource::inspect(&plan.resource_profile);
+    if !plan.likely_to_fit || plan.estimated_memory_bytes > current_resources.safe_memory_budget_bytes {
         return Err(
             "Training was blocked by the conservative resource gate or currently available memory. Reduce model size, gradient accumulation, or sequence length before starting.".into(),
         );
