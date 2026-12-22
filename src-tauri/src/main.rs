@@ -59,7 +59,8 @@ fn main() {
             training::start_training,
             training::get_training_job,
             training::cancel_training,
-            training::list_training_plans
+            training::list_training_plans,
+            training::list_trained_adapters
         ])
         .run(tauri::generate_context!())
         .expect("failed to run Sia desktop application");
