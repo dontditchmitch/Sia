@@ -237,3 +237,5 @@ The module currently has tests using Harpia's generated tiny Qwen2 fixture for C
 
 ### Completed LoRA adapter discovery
 The training module exposes `list_trained_adapters` to enumerate usable completed runs for later inference selection. It reads saved training plans and includes only plans with status `completed` whose `adapter_config.json`, `adapter_model.safetensors`, and `train.json` artifacts are all regular, non-empty files. It canonicalizes each run directory and rejects paths that resolve outside the managed `training/runs` root. Each record links the adapter to the base model ID/name and architecture from its training plan. The exposed `planCreatedAt` field is the plan's creation timestamp; it is not a completion timestamp. This command does not load the adapter or change the existing GGUF chat path.
+
+Adapter artifact verification also canonicalizes each required file and requires it to remain inside the canonical run directory, preventing an adapter record from accepting artifact symlinks that point elsewhere. A unit test covers missing, valid, and empty artifact sets.
