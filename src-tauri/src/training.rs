@@ -1213,7 +1213,11 @@ mod adapter_discovery_tests {
         fs::create_dir_all(&root).unwrap();
         assert!(!has_valid_adapter_artifacts(&root));
 
-        for name in ["adapter_config.json", "adapter_model.safetensors", "train.json"] {
+        for name in [
+            "adapter_config.json",
+            "adapter_model.safetensors",
+            "train.json",
+        ] {
             fs::write(root.join(name), b"valid").unwrap();
         }
         assert!(has_valid_adapter_artifacts(&root));
