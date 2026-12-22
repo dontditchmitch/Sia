@@ -374,6 +374,7 @@ loadChatModelButton?.addEventListener("click", async () => {
         baseModelId: adapter.baseModelId,
         adapterId: adapter.id,
         conversationId: currentConversationId,
+        restoreContext: restoreContextToggle.checked,
       });
       chatModelStatus.textContent = `Loaded ${status.modelName} · ${status.architecture} · ${status.backend}`;
       conversationNote.textContent = "Hugging Face base model and trained adapter are bound to this saved conversation.";
@@ -568,6 +569,7 @@ newConversationButton?.addEventListener("click", async () => {
 
 void (async () => {
   await refreshModels();
+  await refreshTrainedAdapters();
   await refreshConversations();
   await refreshChatStatus();
 })();
