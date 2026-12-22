@@ -240,3 +240,5 @@
 - Adapter paths are canonicalized and constrained to Sia's managed `training/runs` directory before being exposed to the frontend.
 - This is a discovery API only; Chat selection and loading are still pending. The timestamp currently exposed is the plan creation time, not a measured completion time.
 - CI for this change is pending.
+
+- Hardened completed-adapter discovery by canonicalizing each required artifact and rejecting symlinked files that resolve outside the run directory; added a unit test for missing, valid, and empty artifacts.
