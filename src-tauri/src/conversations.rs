@@ -382,6 +382,30 @@ mod tests {
     }
 
     #[test]
+    fn legacy_conversations_default_to_gguf_backend() {
+        let value = Conversation {
+            schema_version: CONVERSATION_SCHEMA_VERSION,
+            id: "legacy-chat".into(),
+            model_id: "model-legacy".into(),
+            model_name: "Legacy model".into(),
+            backend: "gguf".into(),
+            adapter_id: None,
+            title: "Legacy".into(),
+            created_at: 1,
+            updated_at: 1,
+            messages: Vec::new(),
+        };
+        let mut json = serde_json::to_value(value).unwrap();
+        let object = json.as_object_mut().unwrap();
+        object.remove("backend");
+        object.remove("adapterId");
+        let restored: Conversation = serde_json::from_value(json).unwrap();
+        assert_eq!(restored.backend, "gguf");
+        assert_eq!(restored.adapter_id, None);
+        assert!(validate(&restored).is_ok());
+    }
+
+    #[test]
     fn conversation_round_trip_and_title_update() {
         let root = temp_root();
         fs::create_dir_all(&root).unwrap();
