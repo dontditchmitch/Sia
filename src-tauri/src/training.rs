@@ -985,7 +985,7 @@ fn run_training_job(
         }
 
         verify_training_artifacts(&output)?;
-        plan.status = "completed";
+        plan.status = "completed".into();
         plan.progress_percent = 100;
         plan.progress_stage = "LoRA adapter exported successfully".into();
         plan.warnings.push(format!("Adapter output: {}", output.display()));
