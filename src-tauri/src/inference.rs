@@ -1,3 +1,4 @@
+use harpia_core::types::{Message, Role};
 use llama_rs::engine::{ChatEngine, Engine, EngineConfig};
 use serde::Serialize;
 use std::{
@@ -9,11 +10,17 @@ use tauri::{AppHandle, Manager, State};
 #[derive(Default)]
 pub struct InferenceState(Arc<Mutex<Option<LoadedModel>>>);
 
+enum InferenceBackend {
+    Gguf(ChatEngine),
+    HuggingFace(crate::hf_runtime::HfRuntime),
+}
+
 struct LoadedModel {
     id: String,
     name: String,
     architecture: String,
-    chat: ChatEngine,
+    backend: InferenceBackend,
+    adapter_id: Option<String>,
     restored_turns: u32,
     omitted_turns: u32,
     context_tokens: u32,
@@ -129,8 +136,8 @@ pub async fn load_model(
     restore_context: bool,
 ) -> Result<ModelStatus, String> {
     let conversation = crate::conversations::load_for_inference(&app, &conversation_id)?;
-    if conversation.model_id != model_id {
-        return Err("The selected conversation belongs to a different model.".to_owned());
+    if conversation.model_id != model_id || conversation.backend != "gguf" || conversation.adapter_id.is_some() {
+        return Err("The selected conversation does not belong to this GGUF model.".to_owned());
     }
     let models_root = model_storage_root(&app)?;
     let registry = crate::model::list(
@@ -180,7 +187,8 @@ pub async fn load_model(
             id: id.clone(),
             name: name.clone(),
             architecture: architecture.clone(),
-            chat,
+            backend: InferenceBackend::Gguf(chat),
+            adapter_id: None,
             restored_turns,
             omitted_turns,
             context_tokens,
@@ -201,6 +209,83 @@ pub async fn load_model(
     })
     .await
     .map_err(|error| format!("Model-loading worker failed: {error}"))?
+}
+
+
+#[tauri::command]
+pub async fn load_hf_model(
+    app: AppHandle,
+    state: State<'_, InferenceState>,
+    base_model_id: String,
+    adapter_id: String,
+    conversation_id: String,
+) -> Result<ModelStatus, String> {
+    let conversation = crate::conversations::load_for_inference(&app, &conversation_id)?;
+    if conversation.backend != "huggingface"
+        || conversation.model_id != base_model_id
+        || conversation.adapter_id.as_deref() != Some(adapter_id.as_str())
+    {
+        return Err("The selected conversation belongs to a different Hugging Face model or adapter.".into());
+    }
+
+    let model = crate::training::list_training_models(app.clone())?
+        .into_iter()
+        .find(|item| item.id == base_model_id)
+        .ok_or("The Hugging Face base model is not registered.")?;
+    let adapter = crate::training::list_trained_adapters(app.clone())?
+        .into_iter()
+        .find(|item| item.id == adapter_id && item.base_model_id == base_model_id)
+        .ok_or("The selected trained adapter is unavailable or belongs to another base model.")?;
+
+    let state = Arc::clone(&state.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = state
+            .lock()
+            .map_err(|_| "The model state lock is unavailable.".to_owned())?;
+        if guard.is_some() {
+            return Err("Unload the current model before loading another.".to_owned());
+        }
+        let runtime = crate::hf_runtime::HfRuntime::load(
+            Path::new(&model.path),
+            Some(Path::new(&adapter.adapter_directory)),
+        )?;
+        let loaded = LoadedModel {
+            id: model.id.clone(),
+            name: format!("{} · fine-tuned", model.name),
+            architecture: model.architecture.clone(),
+            backend: InferenceBackend::HuggingFace(runtime),
+            adapter_id: Some(adapter.id),
+            restored_turns: 0,
+            omitted_turns: 0,
+            context_tokens: 0,
+            context_length: 0,
+        };
+        *guard = Some(loaded);
+        Ok(ModelStatus {
+            loaded: true,
+            model_id: Some(model.id),
+            model_name: Some(format!("{} · fine-tuned", model.name)),
+            architecture: Some(model.architecture),
+            backend: "Hugging Face · CPU · LoRA".to_owned(),
+            context_length: 0,
+            restored_turns: 0,
+            omitted_turns: 0,
+            context_tokens: 0,
+        })
+    })
+    .await
+    .map_err(|error| format!("Hugging Face model-loading worker failed: {error}"))?
+}
+
+fn hf_messages(conversation: &crate::conversations::Conversation, current: &str) -> Vec<Message> {
+    let mut messages = vec![Message::new(Role::System, SYSTEM_PROMPT)];
+    let start = conversation.messages.len().saturating_sub(80);
+    for item in conversation.messages.iter().skip(start) {
+        let role = if item.role == "user" { Role::User } else { Role::Assistant };
+        messages.push(Message::new(role, item.content.clone()));
+    }
+    messages.push(Message::new(Role::User, current));
+    messages
 }
 
 #[tauri::command]
@@ -225,10 +310,24 @@ pub async fn send_message(
         let loaded = guard
             .as_mut()
             .ok_or("Load a model before sending a message.")?;
-        let response = loaded
-            .chat
-            .chat(&message)
-            .map_err(|error| format!("Generation failed: {error}"))?;
+        let conversation = crate::conversations::load_for_inference(&app, &conversation_id)?;
+        let response = match &mut loaded.backend {
+            InferenceBackend::Gguf(chat) => {
+                if conversation.backend != "gguf" || loaded.adapter_id.is_some() {
+                    return Err("The loaded GGUF model does not match this conversation.".into());
+                }
+                chat.chat(&message).map_err(|error| format!("Generation failed: {error}"))?
+            }
+            InferenceBackend::HuggingFace(runtime) => {
+                if conversation.backend != "huggingface"
+                    || conversation.model_id != loaded.id
+                    || conversation.adapter_id != loaded.adapter_id
+                {
+                    return Err("The loaded Hugging Face adapter does not match this conversation.".into());
+                }
+                runtime.generate(&hf_messages(&conversation, &message), 256)?
+            }
+        };
         crate::conversations::append_turn(&app, &conversation_id, &loaded.id, &message, &response)?;
         Ok(response)
     })
@@ -258,7 +357,7 @@ pub fn get_model_status(state: State<'_, InferenceState>) -> Result<ModelStatus,
             model_id: Some(model.id.clone()),
             model_name: Some(model.name.clone()),
             architecture: Some(model.architecture.clone()),
-            backend: "CPU".to_owned(),
+            backend: match model.backend { InferenceBackend::Gguf(_) => "GGUF · CPU".to_owned(), InferenceBackend::HuggingFace(_) => "Hugging Face · CPU · LoRA".to_owned() },
             context_length: model.context_length,
             restored_turns: model.restored_turns,
             omitted_turns: model.omitted_turns,
