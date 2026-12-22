@@ -2,8 +2,8 @@
 
 mod conversations;
 mod datasets;
-mod inference;
 mod hf_runtime;
+mod inference;
 mod model;
 mod resource;
 mod storage;
