@@ -55,6 +55,9 @@ fn main() {
             training::list_training_models,
             training::preview_training_data,
             training::create_training_plan,
+            training::start_training,
+            training::get_training_job,
+            training::cancel_training,
             training::list_training_plans
         ])
         .run(tauri::generate_context!())
