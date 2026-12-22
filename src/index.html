@@ -63,7 +63,7 @@
             <div id="training-model-inspection" class="resource-status" role="status" aria-live="polite">No training model directory has been inspected.</div>
             <div class="dataset-actions"><button id="preview-training-data" class="secondary-button" type="button">Preview dataset tokenization</button></div>
             <div id="training-data-preview" class="resource-status" role="status" aria-live="polite">Choose a prepared dataset and enter a Hugging Face model directory to preview assistant-only training tokens.</div>
-            <h2>Configure a future training run</h2>
+            <h2>Configure a CPU LoRA training run</h2>
             <p class="muted">Choose a registered Hugging Face base model. GGUF chat models remain separate. CPU LoRA SFT runs locally on the CPU. Training is available only when the conservative memory gate passes.</p>
             <label class="field-label" for="training-dataset">Prepared dataset</label>
             <select id="training-dataset" class="field-control"><option value="">No verified datasets</option></select>
@@ -74,9 +74,9 @@
               <div><label class="field-label" for="training-batch">Batch size</label><input id="training-batch" class="field-control" type="number" min="1" max="8" step="1" value="1" /></div>
               <div><label class="field-label" for="training-sequence">Sequence length</label><select id="training-sequence" class="field-control"><option>128</option><option>256</option><option selected>512</option><option>1024</option><option>2048</option></select></div>
               <div><label class="field-label" for="training-learning-rate">Learning rate</label><input id="training-learning-rate" class="field-control" type="number" min="0.000001" max="0.01" step="0.000001" value="0.0002" /></div>
-              <div><label class="field-label" for="training-checkpoint-interval">Checkpoint interval (steps)</label><input id="training-checkpoint-interval" class="field-control" type="number" min="1" max="100000" step="1" value="100" /></div>
+              <div><label class="field-label" for="training-checkpoint-interval">Checkpoint interval</label><input id="training-checkpoint-interval" class="field-control" type="text" value="Every epoch (Harpia)" disabled /></div>
             </div>
-            <p class="muted small-note">Limits: 1–10 epochs, gradient accumulation 1–8, sequence length 128–2048, learning rate 0.000001–0.01. Harpia saves resumable checkpoints at epoch boundaries; cancellation is honored between epochs.</p>
+            <p class="muted small-note">Limits: 1–10 epochs, gradient accumulation 1–8, sequence length 128–2048, learning rate 0.000001–0.01. Harpia saves resumable checkpoints at epoch boundaries; the checkpoint interval is fixed to every epoch and cancellation is honored between epochs.</p>
             <button id="create-training-plan" class="primary-button" type="button">Validate &amp; save training plan</button>
             <div class="dataset-actions"><button id="start-training" class="primary-button" type="button" disabled>Start CPU LoRA training</button><button id="cancel-training" class="secondary-button" type="button" disabled>Cancel between epochs</button></div>
             <div id="training-job-status" class="resource-status" role="status" aria-live="polite">Save a resource-approved plan to enable training.</div>
