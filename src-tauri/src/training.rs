@@ -1587,3 +1587,7 @@ pub fn inspect_training_model(
         safe_memory_budget_bytes: resource.safe_memory_budget_bytes,
         available_memory_bytes: resource.available_memory_bytes,
         likely_to_fit,
+        supported,
+        warnings,
+    })
+}
