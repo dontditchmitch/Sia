@@ -137,7 +137,10 @@ pub async fn load_model(
     restore_context: bool,
 ) -> Result<ModelStatus, String> {
     let conversation = crate::conversations::load_for_inference(&app, &conversation_id)?;
-    if conversation.model_id != model_id || conversation.backend != "gguf" || conversation.adapter_id.is_some() {
+    if conversation.model_id != model_id
+        || conversation.backend != "gguf"
+        || conversation.adapter_id.is_some()
+    {
         return Err("The selected conversation does not belong to this GGUF model.".to_owned());
     }
     let models_root = model_storage_root(&app)?;
@@ -213,7 +216,6 @@ pub async fn load_model(
     .map_err(|error| format!("Model-loading worker failed: {error}"))?
 }
 
-
 #[tauri::command]
 pub async fn load_hf_model(
     app: AppHandle,
@@ -228,7 +230,10 @@ pub async fn load_hf_model(
         || conversation.model_id != base_model_id
         || conversation.adapter_id.as_deref() != Some(adapter_id.as_str())
     {
-        return Err("The selected conversation belongs to a different Hugging Face model or adapter.".into());
+        return Err(
+            "The selected conversation belongs to a different Hugging Face model or adapter."
+                .into(),
+        );
     }
 
     let model = crate::training::list_training_models(app.clone())?
@@ -281,11 +286,23 @@ pub async fn load_hf_model(
     .map_err(|error| format!("Hugging Face model-loading worker failed: {error}"))?
 }
 
-fn hf_messages(conversation: &crate::conversations::Conversation, current: &str, restore_context: bool) -> Vec<Message> {
+fn hf_messages(
+    conversation: &crate::conversations::Conversation,
+    current: &str,
+    restore_context: bool,
+) -> Vec<Message> {
     let mut messages = vec![Message::new(Role::System, SYSTEM_PROMPT)];
-    let start = if restore_context { conversation.messages.len().saturating_sub(80) } else { conversation.messages.len() };
+    let start = if restore_context {
+        conversation.messages.len().saturating_sub(80)
+    } else {
+        conversation.messages.len()
+    };
     for item in conversation.messages.iter().skip(start) {
-        let role = if item.role == "user" { Role::User } else { Role::Assistant };
+        let role = if item.role == "user" {
+            Role::User
+        } else {
+            Role::Assistant
+        };
         messages.push(Message::new(role, item.content.clone()));
     }
     messages.push(Message::new(Role::User, current));
@@ -320,16 +337,22 @@ pub async fn send_message(
                 if conversation.backend != "gguf" || loaded.adapter_id.is_some() {
                     return Err("The loaded GGUF model does not match this conversation.".into());
                 }
-                chat.chat(&message).map_err(|error| format!("Generation failed: {error}"))?
+                chat.chat(&message)
+                    .map_err(|error| format!("Generation failed: {error}"))?
             }
             InferenceBackend::HuggingFace(runtime) => {
                 if conversation.backend != "huggingface"
                     || conversation.model_id != loaded.id
                     || conversation.adapter_id != loaded.adapter_id
                 {
-                    return Err("The loaded Hugging Face adapter does not match this conversation.".into());
+                    return Err(
+                        "The loaded Hugging Face adapter does not match this conversation.".into(),
+                    );
                 }
-                runtime.generate(&hf_messages(&conversation, &message, loaded.restore_context), 256)?
+                runtime.generate(
+                    &hf_messages(&conversation, &message, loaded.restore_context),
+                    256,
+                )?
             }
         };
         crate::conversations::append_turn(&app, &conversation_id, &loaded.id, &message, &response)?;
