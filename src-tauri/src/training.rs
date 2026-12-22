@@ -976,7 +976,7 @@ fn run_training_job(
             save_training_plan(&root, &plan)?;
 
             if cancel.load(Ordering::Acquire) {
-                plan.status = "cancelled";
+                plan.status = "cancelled".into();
                 plan.progress_stage = format!("Cancelled after epoch {epoch}; checkpoint retained");
                 plan.warnings.push("The completed epoch checkpoint can be resumed by starting this plan again.".into());
                 save_training_plan(&root, &plan)?;
