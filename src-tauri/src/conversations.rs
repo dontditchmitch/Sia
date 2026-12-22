@@ -9,6 +9,8 @@ use std::{
 use tauri::{AppHandle, Manager};
 
 pub const CONVERSATION_SCHEMA_VERSION: u32 = 1;
+
+fn default_backend() -> String { "gguf".to_owned() }
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -26,6 +28,10 @@ pub struct Conversation {
     pub id: String,
     pub model_id: String,
     pub model_name: String,
+    #[serde(default = "default_backend")]
+    pub backend: String,
+    #[serde(default)]
+    pub adapter_id: Option<String>,
     pub title: String,
     pub created_at: u128,
     pub updated_at: u128,
@@ -38,6 +44,8 @@ pub struct ConversationSummary {
     pub id: String,
     pub model_id: String,
     pub model_name: String,
+    pub backend: String,
+    pub adapter_id: Option<String>,
     pub title: String,
     pub created_at: u128,
     pub updated_at: u128,
@@ -79,6 +87,9 @@ fn validate(conversation: &Conversation) -> Result<(), String> {
         || conversation.model_id.is_empty()
         || conversation.model_id.len() > 200
         || conversation.model_name.trim().is_empty()
+        || !matches!(conversation.backend.as_str(), "gguf" | "huggingface")
+        || (conversation.backend == "gguf" && conversation.adapter_id.is_some())
+        || (conversation.backend == "huggingface" && conversation.adapter_id.as_deref().map(str::is_empty).unwrap_or(true))
         || conversation.model_name.len() > 200
         || conversation.title.len() > 200
         || conversation.messages.len() > 100_000
@@ -197,6 +208,8 @@ pub fn create_conversation(
         id: id.clone(),
         model_id,
         model_name,
+        backend: "gguf".to_owned(),
+        adapter_id: None,
         title: "New conversation".to_owned(),
         created_at: timestamp,
         updated_at: timestamp,
@@ -242,6 +255,8 @@ pub fn list_conversations(app: AppHandle) -> Result<Vec<ConversationSummary>, St
             id: conversation.id,
             model_id: conversation.model_id,
             model_name: conversation.model_name,
+            backend: conversation.backend,
+            adapter_id: conversation.adapter_id,
             title: conversation.title,
             created_at: conversation.created_at,
             updated_at: conversation.updated_at,
@@ -329,6 +344,8 @@ mod tests {
             id: id.clone(),
             model_id: "model-1".into(),
             model_name: "Tiny model".into(),
+            backend: "gguf".into(),
+            adapter_id: None,
             title: "New conversation".into(),
             created_at: now_ms(),
             updated_at: now_ms(),
@@ -361,6 +378,8 @@ mod tests {
             id: "bad-role".into(),
             model_id: "m".into(),
             model_name: "Model".into(),
+            backend: "gguf".into(),
+            adapter_id: None,
             title: "Test".into(),
             created_at: 1,
             updated_at: 1,
