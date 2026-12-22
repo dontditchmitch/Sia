@@ -937,14 +937,13 @@ fn run_training_job(
                 stop_after: Some(epoch as usize),
             };
             let job_id_for_callback = job_id.clone();
-            let epoch_base_steps = (epoch as usize - 1) * steps_per_epoch;
             let report = train_lora_sft(
                 &model_dir,
                 &output,
                 &cfg,
                 &samples,
                 move |step, _total, loss| {
-                    let completed = epoch_base_steps + step;
+                    let completed = step;
                     let percent = ((completed as f64 / total_steps.max(1) as f64) * 100.0)
                         .round()
                         .min(100.0) as u8;
@@ -967,7 +966,7 @@ fn run_training_job(
                 plan.progress_stage = format!("Completed epoch {epoch}/{}", plan.config.epochs);
                 set_job_status(&job_id, |status| {
                     status.epoch = epoch;
-                    status.step = epoch * steps_per_epoch;
+                    status.step = report.steps;
                     status.loss = Some(loss);
                     status.progress_percent = plan.progress_percent;
                     status.message = format!("Checkpoint saved after epoch {epoch}/{}, latest loss {loss:.5}.", plan.config.epochs);
