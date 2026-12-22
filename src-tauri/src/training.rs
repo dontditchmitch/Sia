@@ -1183,6 +1183,47 @@ pub fn list_training_plans(app: AppHandle) -> Result<Vec<TrainingPlan>, String> 
 }
 
 
+
+fn has_valid_adapter_artifacts(directory: &Path) -> bool {
+    ["adapter_config.json", "adapter_model.safetensors", "train.json"]
+        .iter()
+        .all(|name| {
+            let path = match directory.join(name).canonicalize() {
+                Ok(path) if path.starts_with(directory) => path,
+                _ => return false,
+            };
+            fs::metadata(path)
+                .map(|metadata| metadata.is_file() && metadata.len() > 0)
+                .unwrap_or(false)
+        })
+}
+
+#[cfg(test)]
+mod adapter_discovery_tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn adapter_discovery_requires_all_nonempty_artifacts_inside_run_directory() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("sia-adapter-discovery-{stamp}"));
+        fs::create_dir_all(&root).unwrap();
+        assert!(!has_valid_adapter_artifacts(&root));
+
+        for name in ["adapter_config.json", "adapter_model.safetensors", "train.json"] {
+            fs::write(root.join(name), b"valid").unwrap();
+        }
+        assert!(has_valid_adapter_artifacts(&root));
+
+        fs::write(root.join("train.json"), b"").unwrap();
+        assert!(!has_valid_adapter_artifacts(&root));
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrainedAdapterRecord {
@@ -1215,14 +1256,7 @@ pub fn list_trained_adapters(app: AppHandle) -> Result<Vec<TrainedAdapterRecord>
             Ok(path) if path.starts_with(&canonical_runs_root) && path.is_dir() => path,
             _ => continue,
         };
-        let artifacts_valid = ["adapter_config.json", "adapter_model.safetensors", "train.json"]
-            .iter()
-            .all(|name| {
-                fs::metadata(canonical_output.join(name))
-                    .map(|metadata| metadata.is_file() && metadata.len() > 0)
-                    .unwrap_or(false)
-            });
-        if !artifacts_valid {
+        if !has_valid_adapter_artifacts(&canonical_output) {
             continue;
         }
         adapters.push(TrainedAdapterRecord {
