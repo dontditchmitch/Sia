@@ -250,3 +250,6 @@
 - Conversation records now persist a backend discriminator and optional adapter ID. Existing records without these fields deserialize as GGUF conversations.
 - Hugging Face generation replays up to the latest 80 saved messages when context restoration is enabled; otherwise it starts from the system prompt plus the new message. Generation is bounded to 256 new tokens in the current Chat integration.
 - The integration is awaiting Windows/Ubuntu CI. A real trained-adapter smoke test and packaged desktop validation are still required before PR #6 can be considered merge-ready.
+
+- Added a regression test confirming legacy conversation JSON without backend/adapter fields defaults to the GGUF backend.
+- The first unified-inference CI attempt reached the formatting gate and failed on rustfmt-only differences in conversations.rs, inference.rs, and training.rs. These formatting differences were corrected; new CI is pending.
