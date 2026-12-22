@@ -209,8 +209,8 @@
 [0.1.0]: https://github.com/dontditchmitch/Sia/releases/tag/v0.1.0
 
 
-### CI follow-up (2026-12-22)
-- Updated `.github/workflows/ci.yml` so pushes to `0.9.0-cpu-lora-training` trigger the same Windows/Ubuntu Rust checks and frontend syntax validation as pushes to `main`; pull requests targeting `main` remain covered.
-- The latest branch commit still has no workflow runs or combined status checks reported by GitHub. Do not treat the workflow change as validation; repository Actions settings/permissions may need review.
-
+### CI and recovery follow-up (2026-12-22)
+- CI now triggers on pushes to `0.9.0-cpu-lora-training` as well as `main`; pull requests targeting `main` remain covered.
+- Run **51163404962** reached Windows and Ubuntu jobs but failed before Rust tests/Cargo checks because `training.rs` was syntactically truncated during a formatting-only file update. Restored the missing test and model-inspection sections in commit `ee4ff7d`; a fresh CI run is required.
+- Frontend syntax passed in run **51163404962**. Rust tests and Cargo checks were skipped; no passing Rust validation is claimed.
 - Persisted the selected resource profile with each training plan and re-evaluate its safe memory budget at start time; legacy plan files default to the balanced profile.
