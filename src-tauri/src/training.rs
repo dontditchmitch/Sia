@@ -7,12 +7,17 @@ use harpia_data::{
     template::{loss_mask, JinjaChatTemplate, PLAIN},
     tokenize::HfTokenizer,
 };
+use harpia_train::{train_lora_sft, LoraConfig, LoraTrainConfig, Schedule};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc, Mutex, OnceLock,
+    },
+    thread,
     time::{SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Manager};
@@ -23,6 +28,18 @@ const MAX_EPOCHS: u32 = 10;
 const MAX_BATCH: u32 = 8;
 const MAX_SEQUENCE: u32 = 2048;
 static NEXT: AtomicU64 = AtomicU64::new(0);
+static TRAINING_JOBS: OnceLock<Mutex<std::collections::HashMap<String, TrainingJobStatus>>> =
+    OnceLock::new();
+static TRAINING_CANCELS: OnceLock<Mutex<std::collections::HashMap<String, Arc<AtomicBool>>>> =
+    OnceLock::new();
+
+fn training_jobs() -> &'static Mutex<std::collections::HashMap<String, TrainingJobStatus>> {
+    TRAINING_JOBS.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
+
+fn training_cancels() -> &'static Mutex<std::collections::HashMap<String, Arc<AtomicBool>>> {
+    TRAINING_CANCELS.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -90,6 +107,30 @@ pub struct TrainingPlan {
     pub progress_stage: String,
     pub completed_preflight_steps: Vec<String>,
     pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrainingJobStatus {
+    pub job_id: String,
+    pub plan_id: String,
+    pub status: String,
+    pub epoch: u32,
+    pub epochs: u32,
+    pub step: usize,
+    pub total_steps: usize,
+    pub progress_percent: u8,
+    pub loss: Option<f64>,
+    pub output_directory: String,
+    pub message: String,
+}
+
+fn set_job_status(job_id: &str, update: impl FnOnce(&mut TrainingJobStatus)) {
+    if let Ok(mut jobs) = training_jobs().lock() {
+        if let Some(status) = jobs.get_mut(job_id) {
+            update(status);
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -724,9 +765,9 @@ pub fn create_training_plan(
         NEXT.fetch_add(1, Ordering::Relaxed)
     );
     let mut warnings = vec![
-        "This is a saved preflight plan only. No training process has been started.".to_owned(),
+        "This plan is ready for the CPU LoRA SFT backend when its resource gate passes.".to_owned(),
         "Memory estimates are heuristic and cannot guarantee that training will fit.".to_owned(),
-        "The current CPU inference engine does not implement training or fine-tuning.".to_owned(),
+        "Harpia checkpoints optimizer/model state at epoch boundaries; the UI exposes cancellation between epochs.".to_owned(),
     ];
     if !fits {
         warnings.push("Estimated memory exceeds the current profile budget. Reduce model size, batch size, or sequence length before a future training attempt.".to_owned());
@@ -741,7 +782,7 @@ pub fn create_training_plan(
         schema_version: PLAN_SCHEMA,
         id: id.clone(),
         created_at: now(),
-        status: if fits { "ready_for_future_training" } else { "blocked_by_resource_estimate" }.to_owned(),
+        status: if fits { "ready_to_train" } else { "blocked_by_resource_estimate" }.to_owned(),
         dataset_id: config.dataset_id.clone(),
         dataset_name,
         dataset_conversations: conversations,
@@ -757,7 +798,7 @@ pub fn create_training_plan(
         likely_to_fit: fits,
         checkpoint_directory: checkpoint_dir.to_string_lossy().into_owned(),
         checkpoint_retention: 2,
-        checkpoint_strategy: "Future implementation requirement: write each checkpoint to a unique temporary file, flush and sync, atomically publish a manifest, retain the previous valid checkpoint, and never delete user checkpoints during preflight.".to_owned(),
+        checkpoint_strategy: "Harpia LoRA SFT writes resumable state under the run checkpoint directory at epoch boundaries; Sia retains the run directory and resumes from the last valid epoch checkpoint.".to_owned(),
         execution_started: false,
         progress_percent: 0,
         progress_stage: "Preflight complete; training execution is not implemented".to_owned(),
@@ -770,6 +811,278 @@ pub fn create_training_plan(
     let bytes = serde_json::to_vec_pretty(&plan).map_err(|e| e.to_string())?;
     write_atomic(&dir.join(format!("{id}.json")), &bytes)?;
     Ok(plan)
+}
+
+
+fn load_training_plan(root: &Path, plan_id: &str) -> Result<TrainingPlan, String> {
+    if !valid_id(plan_id) {
+        return Err("Invalid training plan ID.".into());
+    }
+    let path = root.join("training/plans").join(format!("{plan_id}.json"));
+    let bytes = fs::read(&path).map_err(|e| format!("Could not read training plan: {e}"))?;
+    let plan: TrainingPlan =
+        serde_json::from_slice(&bytes).map_err(|e| format!("Training plan is invalid: {e}"))?;
+    if plan.schema_version != PLAN_SCHEMA || plan.id != plan_id {
+        return Err("Training plan has an unsupported schema or mismatched ID.".into());
+    }
+    Ok(plan)
+}
+
+fn save_training_plan(root: &Path, plan: &TrainingPlan) -> Result<(), String> {
+    let bytes = serde_json::to_vec_pretty(plan).map_err(|e| e.to_string())?;
+    write_atomic(
+        &root
+            .join("training/plans")
+            .join(format!("{}.json", plan.id)),
+        &bytes,
+    )
+}
+
+fn prepare_training_samples(
+    root: &Path,
+    plan: &TrainingPlan,
+) -> Result<(PathBuf, Vec<TokenizedSample>), String> {
+    let (_, _, _, conversations) = verify_dataset(root, &plan.dataset_id)?;
+    let model = verify_model(root, &plan.model_id)?;
+    let inspection = inspect_training_model(model.path.clone(), "balanced".into())?;
+    if !inspection.likely_to_fit || !plan.likely_to_fit {
+        return Err(
+            "Training was blocked by the conservative resource gate. Reduce model size, batch size, or sequence length before starting.".into(),
+        );
+    }
+    let model_dir = PathBuf::from(&inspection.path);
+    let tokenizer = HfTokenizer::from_file(model_dir.join("tokenizer.json"))
+        .map_err(|e| format!("Could not load training tokenizer: {e}"))?;
+    let template =
+        JinjaChatTemplate::from_tokenizer_config(&model_dir.join("tokenizer_config.json"))
+            .map_err(|e| format!("Could not load model chat template: {e}"))?;
+    let (samples, _, _) = tokenize_prepared_conversations(
+        &conversations,
+        &tokenizer,
+        &template,
+        plan.config.sequence_length as usize,
+    )?;
+    Ok((model_dir, samples))
+}
+
+fn verify_training_artifacts(out: &Path) -> Result<(), String> {
+    for name in ["adapter_model.safetensors", "adapter_config.json", "train.json"] {
+        let path = out.join(name);
+        let meta = fs::metadata(&path)
+            .map_err(|e| format!("Training finished without required artifact {name}: {e}"))?;
+        if !meta.is_file() || meta.len() == 0 {
+            return Err(format!("Training finished with an invalid required artifact: {name}."));
+        }
+    }
+    Ok(())
+}
+
+fn run_training_job(
+    job_id: String,
+    root: PathBuf,
+    mut plan: TrainingPlan,
+    cancel: Arc<AtomicBool>,
+) {
+    let output = root.join("training/runs").join(&plan.id);
+    let result: Result<String, String> = (|| {
+        fs::create_dir_all(&output)
+            .map_err(|e| format!("Could not create training run directory: {e}"))?;
+        set_job_status(&job_id, |status| {
+            status.status = "preparing".into();
+            status.message = "Revalidating dataset, model, tokenizer, chat template, and resource budget.".into();
+        });
+        plan.execution_started = true;
+        plan.status = "training".into();
+        plan.progress_percent = 0;
+        plan.progress_stage = "Preparing tokenized assistant-masked samples".into();
+        plan.warnings.retain(|w| !w.contains("No training process"));
+        save_training_plan(&root, &plan)?;
+
+        let (model_dir, samples) = prepare_training_samples(&root, &plan)?;
+        if samples.is_empty() {
+            return Err("Training dataset produced no usable samples.".into());
+        }
+
+        let steps_per_epoch = samples.len().div_ceil(plan.config.batch_size as usize);
+        let total_steps = steps_per_epoch * plan.config.epochs as usize;
+        set_job_status(&job_id, |status| {
+            status.status = "running".into();
+            status.total_steps = total_steps;
+            status.message = format!("Training {} samples on CPU with Harpia LoRA SFT.", samples.len());
+        });
+
+        for epoch in 1..=plan.config.epochs {
+            if cancel.load(Ordering::Acquire) {
+                plan.status = "cancelled";
+                plan.progress_stage = format!("Cancelled before epoch {epoch}");
+                plan.warnings.push("Cancellation is honored between Harpia epoch checkpoints; the last completed epoch remains resumable.".into());
+                save_training_plan(&root, &plan)?;
+                return Ok("Training cancelled before the next epoch; the last checkpoint is resumable.".into());
+            }
+
+            let cfg = LoraTrainConfig {
+                lora: LoraConfig::default(),
+                epochs: epoch as usize,
+                grad_accum: plan.config.batch_size as usize,
+                lr: plan.config.learning_rate,
+                weight_decay: 0.0,
+                warmup_ratio: 0.03,
+                schedule: Schedule::Cosine,
+                grad_clip: 1.0,
+                max_len: plan.config.sequence_length as usize,
+                seed: 42,
+                save_merged: false,
+                beta: 0.1,
+                resume: epoch > 1,
+                stop_after: Some(epoch as usize),
+            };
+            let job_id_for_callback = job_id.clone();
+            let epoch_base_steps = (epoch as usize - 1) * steps_per_epoch;
+            let report = train_lora_sft(
+                &model_dir,
+                &output,
+                &cfg,
+                &samples,
+                move |step, _total, loss| {
+                    let completed = epoch_base_steps + step;
+                    let percent = ((completed as f64 / total_steps.max(1) as f64) * 100.0)
+                        .round()
+                        .min(100.0) as u8;
+                    set_job_status(&job_id_for_callback, |status| {
+                        status.epoch = epoch;
+                        status.step = completed;
+                        status.total_steps = total_steps;
+                        status.progress_percent = percent;
+                        status.loss = Some(loss);
+                        status.status = "running".into();
+                        status.message = format!("Epoch {epoch}/{} · loss {loss:.5}", status.epochs);
+                    });
+                },
+            )
+            .map_err(|e| format!("Harpia LoRA training failed in epoch {epoch}: {e}"))?;
+
+            if let Some(loss) = report.losses.last().copied() {
+                plan.progress_percent =
+                    (((epoch as f64) / plan.config.epochs as f64) * 100.0).round() as u8;
+                plan.progress_stage = format!("Completed epoch {epoch}/{}", plan.config.epochs);
+                set_job_status(&job_id, |status| {
+                    status.epoch = epoch;
+                    status.step = epoch * steps_per_epoch;
+                    status.loss = Some(loss);
+                    status.progress_percent = plan.progress_percent;
+                    status.message = format!("Checkpoint saved after epoch {epoch}/{}, latest loss {loss:.5}.", plan.config.epochs);
+                });
+            }
+            save_training_plan(&root, &plan)?;
+
+            if cancel.load(Ordering::Acquire) {
+                plan.status = "cancelled";
+                plan.progress_stage = format!("Cancelled after epoch {epoch}; checkpoint retained");
+                plan.warnings.push("The completed epoch checkpoint can be resumed by starting this plan again.".into());
+                save_training_plan(&root, &plan)?;
+                return Ok("Training cancelled after a completed epoch checkpoint.".into());
+            }
+        }
+
+        verify_training_artifacts(&output)?;
+        plan.status = "completed";
+        plan.progress_percent = 100;
+        plan.progress_stage = "LoRA adapter exported successfully".into();
+        plan.warnings.push(format!("Adapter output: {}", output.display()));
+        save_training_plan(&root, &plan)?;
+        Ok(format!("Training completed. Adapter output: {}", output.display()))
+    })();
+
+    match result {
+        Ok(message) => set_job_status(&job_id, |status| {
+            if status.status != "cancelled" {
+                status.status = if message.starts_with("Training completed") {
+                    "completed".into()
+                } else {
+                    "cancelled".into()
+                };
+            }
+            status.message = message;
+        }),
+        Err(error) => {
+            plan.status = "failed".into();
+            plan.progress_stage = "Training failed".into();
+            plan.warnings.push(error.clone());
+            let _ = save_training_plan(&root, &plan);
+            set_job_status(&job_id, |status| {
+                status.status = "failed".into();
+                status.message = error;
+            });
+        }
+    }
+
+    if let Ok(mut cancels) = training_cancels().lock() {
+        cancels.remove(&job_id);
+    }
+}
+
+#[tauri::command]
+pub fn start_training(app: AppHandle, plan_id: String) -> Result<TrainingJobStatus, String> {
+    let root = app_root(&app)?;
+    let plan = load_training_plan(&root, &plan_id)?;
+    if !plan.likely_to_fit {
+        return Err("Training plan is blocked by the resource estimate.".into());
+    }
+    if !matches!(plan.status.as_str(), "ready_to_train" | "cancelled" | "failed" | "training") {
+        return Err(format!("Training plan cannot be started from status '{}'.", plan.status));
+    }
+
+    if let Ok(jobs) = training_jobs().lock() {
+        if jobs.values().any(|job| matches!(job.status.as_str(), "preparing" | "running")) {
+            return Err("Another training job is already running. Finish or cancel it before starting another.".into());
+        }
+    }
+
+    let job_id = format!("job-{}-{}", now(), NEXT.fetch_add(1, Ordering::Relaxed));
+    let output_directory = root.join("training/runs").join(&plan.id);
+    let initial = TrainingJobStatus {
+        job_id: job_id.clone(),
+        plan_id: plan.id.clone(),
+        status: "queued".into(),
+        epoch: 0,
+        epochs: plan.config.epochs,
+        step: 0,
+        total_steps: 0,
+        progress_percent: plan.progress_percent,
+        loss: None,
+        output_directory: output_directory.to_string_lossy().into_owned(),
+        message: "Training job queued.".into(),
+    };
+    let cancel = Arc::new(AtomicBool::new(false));
+    training_jobs().lock().map_err(|_| "Training job state is unavailable.".to_owned())?
+        .insert(job_id.clone(), initial.clone());
+    training_cancels().lock().map_err(|_| "Training cancellation state is unavailable.".to_owned())?
+        .insert(job_id.clone(), cancel.clone());
+
+    thread::spawn(move || run_training_job(job_id, root, plan, cancel));
+    Ok(initial)
+}
+
+#[tauri::command]
+pub fn get_training_job(job_id: String) -> Result<TrainingJobStatus, String> {
+    let jobs = training_jobs().lock().map_err(|_| "Training job state is unavailable.".to_owned())?;
+    jobs.get(&job_id)
+        .cloned()
+        .ok_or("Training job was not found in this Sia process.".into())
+}
+
+#[tauri::command]
+pub fn cancel_training(job_id: String) -> Result<TrainingJobStatus, String> {
+    let cancel = training_cancels().lock().map_err(|_| "Training cancellation state is unavailable.".to_owned())?
+        .get(&job_id)
+        .cloned()
+        .ok_or("Training job is not running in this Sia process.".to_owned())?;
+    cancel.store(true, Ordering::Release);
+    let status = get_training_job(job_id)?;
+    set_job_status(&status.job_id, |job| {
+        job.message = "Cancellation requested; Sia will stop between Harpia epoch checkpoints.".into();
+    });
+    get_training_job(status.job_id)
 }
 
 #[tauri::command]
@@ -806,6 +1119,26 @@ pub fn list_training_plans(app: AppHandle) -> Result<Vec<TrainingPlan>, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn training_job_status_serializes_for_frontend_polling() {
+        let status = TrainingJobStatus {
+            job_id: "job-1".into(),
+            plan_id: "plan-1".into(),
+            status: "running".into(),
+            epoch: 1,
+            epochs: 2,
+            step: 3,
+            total_steps: 10,
+            progress_percent: 30,
+            loss: Some(1.25),
+            output_directory: "training/runs/plan-1".into(),
+            message: "running".into(),
+        };
+        let value = serde_json::to_value(status).unwrap();
+        assert_eq!(value["progressPercent"], 30);
+        assert_eq!(value["loss"], 1.25);
+    }
 
     #[test]
     fn validates_training_configuration_bounds() {
