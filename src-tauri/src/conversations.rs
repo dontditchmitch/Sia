@@ -220,6 +220,47 @@ pub fn create_conversation(
     Ok(conversation)
 }
 
+
+#[tauri::command]
+pub fn create_hf_conversation(
+    app: AppHandle,
+    base_model_id: String,
+    adapter_id: String,
+) -> Result<Conversation, String> {
+    let models = crate::training::list_training_models(app.clone())?;
+    let model = models
+        .into_iter()
+        .find(|item| item.id == base_model_id)
+        .ok_or("The selected Hugging Face base model is not registered.")?;
+    let adapters = crate::training::list_trained_adapters(app.clone())?;
+    let adapter = adapters
+        .into_iter()
+        .find(|item| item.id == adapter_id && item.base_model_id == base_model_id)
+        .ok_or("The selected adapter is unavailable or belongs to a different base model.")?;
+
+    let timestamp = now_ms();
+    let id = format!(
+        "{timestamp}-{}-{}",
+        std::process::id(),
+        NEXT_ID.fetch_add(1, Ordering::Relaxed)
+    );
+    let conversation = Conversation {
+        schema_version: CONVERSATION_SCHEMA_VERSION,
+        id: id.clone(),
+        model_id: model.id,
+        model_name: model.name,
+        backend: "huggingface".to_owned(),
+        adapter_id: Some(adapter.id),
+        title: "New conversation".to_owned(),
+        created_at: timestamp,
+        updated_at: timestamp,
+        messages: Vec::new(),
+    };
+    let path = file_path(&root(&app)?, &id)?;
+    write_atomic(&path, &conversation)?;
+    Ok(conversation)
+}
+
 #[tauri::command]
 pub fn list_conversations(app: AppHandle) -> Result<Vec<ConversationSummary>, String> {
     let directory = root(&app)?;
