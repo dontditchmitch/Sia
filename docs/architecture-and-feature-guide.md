@@ -1,6 +1,6 @@
 # Sia — Architecture and Feature Guide
 
-**Status:** Living document | **Last updated:** 2026-12-16
+**Status:** Living document | **Last updated:** 2026-12-22
 
 This guide distinguishes implemented behavior from planned features. Update it whenever implementation changes.
 
@@ -20,7 +20,7 @@ Sia is a lightweight, local-first desktop application for creating, training, ma
 - **Inference state and commands:** `src-tauri/src/inference.rs`.
 - **Conversation documents and storage:** `src-tauri/src/conversations.rs`.
 - **Dataset import, validation, and preparation:** `src-tauri/src/datasets.rs`.
-- **Training-model compatibility inspection, configuration, and preflight plans:** `src-tauri/src/training.rs`.
+- **Training-model inspection, CPU LoRA job lifecycle, configuration, and preflight plans:** `src-tauri/src/training.rs`.
 - **Entry point/command registration:** `src-tauri/src/main.rs`.
 - **Continuous checks:** `.github/workflows/ci.yml`.
 
@@ -177,28 +177,28 @@ The development branch pins `harpia-train = 0.3.0` and `harpia-data = 0.3.0` wit
 
 **Compatibility constraints:** Harpia 0.3.0 requires Rust 1.94 through Candle 0.11. Its docs state that LoRA dropout is not applied. The crate overview says optimizer moments are not checkpointed, but the checkpoint module describes optimizer-state persistence; this documentation conflict must be resolved against source before Sia makes resume guarantees. The backend can optionally write merged weights, but Sia's current inference engine is GGUF-only; exported PEFT adapters are not automatically usable by that engine. The backend is CPU-capable, but this does not establish that a given model fits the user's memory budget.
 
-**Current implementation state:** dependencies have been added to the 0.9.0 development branch, but no Sia command calls them yet. Dataset-to-token-sample conversion, job lifecycle/cancellation, progress event delivery, adapter validation, checkpoint policy integration, and real-model smoke tests remain outstanding. No training result or successful compile of this dependency change is claimed.
+**Current implementation state:** Sia now tokenizes verified prepared datasets with the selected model's tokenizer/chat template, builds assistant-only loss masks, and calls Harpia's CPU LoRA SFT function from a background worker. The UI polls job progress/loss and requests cooperative cancellation between epoch checkpoints. Harpia writes resumable checkpoints and PEFT adapter artifacts. A real-model smoke test and CI verification of this integration remain outstanding.
 
 ## Training configuration and preflight (0.8.0)
 
-The Training workspace creates a saved preflight plan; it does not launch a training process. The user selects a dataset and imported model and supplies epochs (1–10), batch size (1–8), sequence length (power of two, 128–2048), learning rate (0.000001–0.01), and checkpoint interval (1–100,000 steps).
+The Training workspace creates a saved preflight plan and can launch CPU LoRA SFT when the resource gate passes. The user selects a verified prepared dataset and registered Hugging Face model and supplies epochs (1–10), gradient accumulation (1–8), sequence length (power of two, 128–2048), and learning rate (0.000001–0.01). Checkpointing is currently fixed to Harpia's epoch boundaries; the former step interval field is not an active control.
 
 Before a plan is saved, `training.rs`:
 1. Validates the configuration and resource profile.
 2. Reads the selected dataset manifest and verifies the unchanged source and prepared JSONL artifact against their recorded sizes and FNV-1a checksums.
-3. Reads the local model registry, confirms the model ID exists, canonicalizes the model path, requires it to remain inside Sia's managed models directory, and checks the file size against the registry.
+3. Reads the separate Hugging Face training-model registry, confirms the model ID exists, canonicalizes the source directory, re-inspects the Llama/Qwen2 config/tokenizer/safetensors files, and checks aggregate weight size against the registry.
 4. Refreshes the current profile's available-memory budget and estimates training memory from model file size, batch size, and sequence length. This is a heuristic, not a guarantee. A plan over budget is saved with a blocked status.
 5. Creates the checkpoints directory if needed, writes and flushes a short temporary probe, then removes it to confirm directory writability without creating a checkpoint.
 
-Plans are JSON schema version 1 under app-data `training/plans`. Writes use a unique temporary file, flush/sync, and rename. Each plan records selected inputs, configuration, estimated memory/budget, preflight checklist, warnings, and checkpoint policy intent. The UI displays preflight completion separately from training progress. Progress remains 0% and `executionStarted=false` because no training code is invoked.
+Plans are JSON schema version 1 under app-data `training/plans`. Writes use a unique temporary file, flush/sync, and rename. Each plan records selected inputs, configuration, estimated memory/budget, preflight checklist, warnings, and checkpoint policy intent. The UI displays preflight completion separately from the live job status. Starting a plan revalidates the inputs and launches the Harpia optimizer on a background worker; progress and loss are polled from the job state.
 
-**Checkpoint safety boundary:** the plan records a future policy of writing to a unique temporary artifact, flushing/syncing it, atomically publishing a manifest, retaining the previous valid checkpoint, and avoiding destructive cleanup. Actual checkpoint serialization, validation, recovery, resume, retention enforcement, and deletion are not implemented. The preflight probe is not a checkpoint.
+**Checkpoint safety boundary:** Harpia writes epoch checkpoint state under the run output directory and Sia retains that directory. Cancellation is cooperative and takes effect after the active epoch checkpoint. Restarting a cancelled or failed plan enables Harpia resume. Sia verifies non-empty adapter, adapter-config, and training-report files before marking a run complete. No automatic checkpoint retention/deletion policy is implemented.
 
-Chat inference remains independent. Creating a plan does not load the model into the inference engine, start an optimizer, calculate gradients, or modify model weights.
+Chat inference remains independent. Starting training loads the Hugging Face base model into Harpia's CPU training runtime and updates LoRA adapter parameters; it does not modify the original base-model directory. The existing chat runtime remains GGUF-only.
 
 ## Models, checkpoints, and data content
 
-The 0.4.0 storage folders and 0.5.0 GGUF registry are foundations. Training plans now live under `training/plans`; actual checkpoint files will live separately under `checkpoints`. Checkpoint creation/recovery and model removal/backup UX remain future work. User data should not live in the installation directory.
+The 0.4.0 storage folders and 0.5.0 GGUF registry are foundations. Training plans live under `training/plans`; each training run's checkpoints and adapter artifacts live under `training/runs/<plan-id>`. Adapter loading in chat and checkpoint retention UX remain future work. User data should not live in the installation directory.
 
 ## First launch, diagnostics, and recovery — planned
 
