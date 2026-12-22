@@ -1256,3 +1256,334 @@ mod tests {
             model_id: "model-1".into(),
             epochs: 2,
             batch_size: 1,
+            sequence_length: 512,
+            learning_rate: 0.0002,
+            checkpoint_every_steps: 100,
+        };
+        assert!(config.validate().is_ok());
+        let mut bad = config.clone();
+        bad.sequence_length = 300;
+        assert!(bad.validate().is_err());
+        let mut bad = config.clone();
+        bad.learning_rate = f64::NAN;
+        assert!(bad.validate().is_err());
+        let mut bad = config;
+        bad.epochs = 11;
+        assert!(bad.validate().is_err());
+    }
+
+    #[test]
+    fn memory_estimate_grows_with_batch_and_sequence() {
+        let base = estimate_memory(512 * 1024 * 1024, 1, 512);
+        assert!(estimate_memory(512 * 1024 * 1024, 2, 512) > base);
+        assert!(estimate_memory(512 * 1024 * 1024, 1, 1024) > base);
+    }
+
+    #[test]
+    fn checkpoint_preflight_probe_is_removed() {
+        let root = std::env::temp_dir().join(format!("sia-training-probe-{}", now()));
+        let directory = checkpoint_probe(&root).unwrap();
+        assert!(directory.is_dir());
+        assert_eq!(fs::read_dir(&directory).unwrap().count(), 0);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn dataset_preflight_detects_artifact_tampering() {
+        let root = std::env::temp_dir().join(format!("sia-training-dataset-{}", now()));
+        for folder in [
+            "datasets/manifests",
+            "datasets/imports",
+            "datasets/prepared",
+        ] {
+            fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        let source = br#"{"messages":[]}"#;
+        let prepared = br#"{"schemaVersion":1,"conversationId":"dataset-1","messages":[{"role":"user","content":"Hello"},{"role":"assistant","content":"Hi"}]}"#;
+        fs::write(root.join("datasets/imports/dataset-1.json"), source).unwrap();
+        fs::write(root.join("datasets/prepared/dataset-1.jsonl"), prepared).unwrap();
+        let manifest = serde_json::json!({
+            "manifestSchemaVersion": 1,
+            "datasetId": "dataset-1",
+            "source": {"fileName":"source.json","byteLength":source.len(),"hash":checksum(source)},
+            "prepared": {"fileName":"dataset-1.jsonl","byteLength":prepared.len(),"hash":checksum(prepared)},
+            "counts": {"preparedConversations":1,"preparedMessages":2}
+        });
+        fs::write(
+            root.join("datasets/manifests/dataset-1.manifest.json"),
+            serde_json::to_vec(&manifest).unwrap(),
+        )
+        .unwrap();
+        assert!(verify_dataset(&root, "dataset-1").is_ok());
+        fs::write(root.join("datasets/prepared/dataset-1.jsonl"), b"tampered").unwrap();
+        assert!(verify_dataset(&root, "dataset-1").is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn parses_prepared_jsonl_with_multiple_turns_and_records() {
+        let first = br#"{"schemaVersion":1,"conversationId":"multi","messages":[{"role":"user","content":"Hi"},{"role":"assistant","content":"Hello"},{"role":"user","content":"Again?"},{"role":"assistant","content":"Again."}]}"#;
+        let second = br#"{"schemaVersion":1,"conversationId":"second","messages":[{"role":"user","content":"Question"},{"role":"assistant","content":"Answer"}]}"#;
+        let mut bytes = first.to_vec();
+        bytes.push(b'\r');
+        bytes.push(b'\n');
+        bytes.extend_from_slice(second);
+        let parsed = parse_prepared_jsonl(&bytes).unwrap();
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].messages.len(), 4);
+        assert_eq!(parsed[1].conversation_id, "second");
+    }
+
+    #[test]
+    fn rejects_prepared_jsonl_without_assistant_target() {
+        let bytes = br#"{"schemaVersion":1,"conversationId":"user-only","messages":[{"role":"user","content":"Hi"},{"role":"user","content":"Again"}]}"#;
+        assert!(parse_prepared_jsonl(bytes).is_err());
+    }
+
+    #[test]
+    fn rejects_unsupported_prepared_message_roles() {
+        let bytes = br#"{"schemaVersion":1,"conversationId":"tool","messages":[{"role":"user","content":"Hi"},{"role":"tool","content":"result"}]}"#;
+        assert!(parse_prepared_jsonl(bytes).is_err());
+    }
+
+    #[test]
+    fn rejects_empty_assistant_content_in_prepared_jsonl() {
+        let bytes = br#"{"schemaVersion":1,"conversationId":"empty","messages":[{"role":"user","content":"Hi"},{"role":"assistant","content":" "}]}"#;
+        assert!(parse_prepared_jsonl(bytes).is_err());
+    }
+
+    #[test]
+    fn rejects_malformed_prepared_jsonl() {
+        assert!(parse_prepared_jsonl(b"{not-json}").is_err());
+        assert!(parse_prepared_jsonl(b"").is_err());
+    }
+
+    fn tiny_training_tokenizer() -> HfTokenizer {
+        let json = r#"{
+          "version": "1.0", "truncation": null, "padding": null,
+          "added_tokens": [{"id": 0, "content": "[UNK]", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": true}],
+          "normalizer": {"type": "Lowercase"},
+          "pre_tokenizer": {"type": "Whitespace"},
+          "post_processor": null, "decoder": null,
+          "model": {"type": "WordLevel", "vocab": {"[UNK]": 0, "question": 1, "answer": 2}, "unk_token": "[UNK]"}
+        }"#;
+        HfTokenizer::from_bytes(json.as_bytes()).unwrap()
+    }
+
+    #[test]
+    fn tokenization_masks_assistant_spans_only() {
+        let tokenizer = tiny_training_tokenizer();
+        let template = JinjaChatTemplate::new(PLAIN, "", "").unwrap();
+        let conversations = vec![PreparedConversation {
+            schema_version: 1,
+            conversation_id: "token-mask".into(),
+            messages: vec![
+                PreparedMessage {
+                    role: "user".into(),
+                    content: "question".into(),
+                },
+                PreparedMessage {
+                    role: "assistant".into(),
+                    content: "answer".into(),
+                },
+            ],
+        }];
+        let (samples, skipped, truncated) =
+            tokenize_prepared_conversations(&conversations, &tokenizer, &template, 128).unwrap();
+        assert_eq!(samples.len(), 1);
+        assert_eq!(skipped, 0);
+        assert_eq!(truncated, 0);
+        assert!(samples[0].loss_mask.iter().skip(1).any(|target| *target));
+        assert!(samples[0].loss_mask.iter().any(|target| !*target));
+    }
+
+    #[test]
+    fn tokenization_left_truncation_retains_assistant_targets() {
+        let tokenizer = tiny_training_tokenizer();
+        let template = JinjaChatTemplate::new(PLAIN, "", "").unwrap();
+        let long_question = vec!["question"; 180].join(" ");
+        let conversations = vec![PreparedConversation {
+            schema_version: 1,
+            conversation_id: "truncated".into(),
+            messages: vec![
+                PreparedMessage {
+                    role: "user".into(),
+                    content: long_question,
+                },
+                PreparedMessage {
+                    role: "assistant".into(),
+                    content: "answer".into(),
+                },
+            ],
+        }];
+        let (samples, skipped, truncated) =
+            tokenize_prepared_conversations(&conversations, &tokenizer, &template, 128).unwrap();
+        assert_eq!(samples.len(), 1);
+        assert_eq!(skipped, 0);
+        assert_eq!(truncated, 1);
+        assert_eq!(samples[0].ids.len(), 128);
+        assert!(samples[0].loss_mask.iter().skip(1).any(|target| *target));
+    }
+    #[test]
+    fn checksum_matches_fnv1a_reference() {
+        assert_eq!(checksum(b"abc"), "e71fa2190541574b");
+    }
+
+    #[test]
+    fn resource_profiles_are_explicitly_validated() {
+        assert!(valid_profile("efficiency"));
+        assert!(valid_profile("balanced"));
+        assert!(valid_profile("performance"));
+        assert!(!valid_profile("unknown"));
+    }
+
+    #[test]
+    fn identifiers_reject_path_separators() {
+        assert!(valid_id("dataset-123"));
+        assert!(!valid_id("../dataset"));
+        assert!(!valid_id(""));
+    }
+}
+
+/// A Hugging Face model directory accepted as a future LoRA training input.
+/// This inspection never imports, copies, opens for writing, or modifies model files.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrainingModelInspection {
+    pub path: String,
+    pub model_type: String,
+    pub architectures: Vec<String>,
+    pub tensor_file_count: usize,
+    pub tensor_bytes: u64,
+    pub tokenizer_bytes: u64,
+    pub estimated_training_memory_bytes: u64,
+    pub safe_memory_budget_bytes: u64,
+    pub available_memory_bytes: u64,
+    pub likely_to_fit: bool,
+    pub supported: bool,
+    pub warnings: Vec<String>,
+}
+
+#[tauri::command]
+pub fn inspect_training_model(
+    path: String,
+    profile: String,
+) -> Result<TrainingModelInspection, String> {
+    if !valid_profile(&profile) {
+        return Err("Resource profile must be efficiency, balanced, or performance.".into());
+    }
+    let model_dir = Path::new(path.trim())
+        .canonicalize()
+        .map_err(|e| format!("Could not resolve Hugging Face model directory: {e}"))?;
+    if !model_dir.is_dir() {
+        return Err("Training model path must be a directory, not a GGUF file.".into());
+    }
+
+    let config_path = model_dir.join("config.json");
+    let config_meta = fs::metadata(&config_path)
+        .map_err(|_| "Training model directory is missing config.json.".to_owned())?;
+    if !config_meta.is_file() || config_meta.len() > 2 * 1024 * 1024 {
+        return Err("config.json must be a regular file no larger than 2 MiB.".into());
+    }
+    let config_bytes =
+        fs::read(&config_path).map_err(|e| format!("Could not read config.json: {e}"))?;
+    let config: serde_json::Value = serde_json::from_slice(&config_bytes)
+        .map_err(|e| format!("config.json is invalid: {e}"))?;
+    let model_type = config
+        .get("model_type")
+        .and_then(|v| v.as_str())
+        .ok_or("config.json does not declare model_type.")?
+        .to_ascii_lowercase();
+    let architectures = config
+        .get("architectures")
+        .and_then(|v| v.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let supported = matches!(model_type.as_str(), "llama" | "qwen2")
+        && architectures
+            .iter()
+            .any(|name| name.contains("ForCausalLM"));
+    if !supported {
+        return Err(format!(
+            "Unsupported training architecture '{model_type}'. This trainer path currently accepts Llama or Qwen2 causal language models only."
+        ));
+    }
+
+    for required in ["tokenizer.json", "tokenizer_config.json"] {
+        let metadata = fs::metadata(model_dir.join(required))
+            .map_err(|_| format!("Training model directory is missing {required}."))?;
+        if !metadata.is_file() || metadata.len() == 0 || metadata.len() > 64 * 1024 * 1024 {
+            return Err(format!(
+                "{required} must be a non-empty regular file no larger than 64 MiB."
+            ));
+        }
+    }
+
+    let mut tensor_file_count = 0usize;
+    let mut tensor_bytes = 0u64;
+    for entry in
+        fs::read_dir(&model_dir).map_err(|e| format!("Could not list model directory: {e}"))?
+    {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let file_type = entry.file_type().map_err(|e| e.to_string())?;
+        if file_type.is_file()
+            && entry.path().extension().and_then(|v| v.to_str()) == Some("safetensors")
+        {
+            let size = entry.metadata().map_err(|e| e.to_string())?.len();
+            if size == 0 {
+                return Err("A safetensors shard is empty.".into());
+            }
+            tensor_file_count += 1;
+            tensor_bytes = tensor_bytes
+                .checked_add(size)
+                .ok_or("Combined safetensors size exceeds supported limits.")?;
+        }
+    }
+    if tensor_file_count == 0 {
+        return Err(
+            "Training model directory contains no top-level .safetensors weight files.".into(),
+        );
+    }
+
+    let tokenizer_bytes = ["tokenizer.json", "tokenizer_config.json"]
+        .iter()
+        .map(|name| {
+            fs::metadata(model_dir.join(name))
+                .map(|m| m.len())
+                .unwrap_or(0)
+        })
+        .sum();
+    // Harpia materializes base weights in FP32. This conservative multiplier
+    // accounts for conversion plus activations/optimizer overhead; it is a gate,
+    // not a promise of successful training.
+    let estimated_training_memory_bytes = tensor_bytes
+        .saturating_mul(3)
+        .saturating_add(1536 * 1024 * 1024);
+    let resource = crate::resource::inspect(&profile);
+    let likely_to_fit = estimated_training_memory_bytes <= resource.safe_memory_budget_bytes
+        && estimated_training_memory_bytes <= resource.available_memory_bytes;
+    let mut warnings = vec![
+        "This is model-directory validation only. It does not start training or modify model files.".to_owned(),
+        "The current chat engine accepts GGUF; this training input must be a separate Hugging Face directory.".to_owned(),
+        "The memory estimate is conservative but heuristic; successful allocation is not guaranteed.".to_owned(),
+        "Only Llama and Qwen2 causal language model configurations are accepted by this planned training path.".to_owned(),
+    ];
+    if !likely_to_fit {
+        warnings.push("The estimated CPU fine-tuning footprint exceeds the current safe budget or available memory. Do not start training with this model on the current resource profile.".to_owned());
+    }
+    Ok(TrainingModelInspection {
+        path: model_dir.to_string_lossy().into_owned(),
+        model_type,
+        architectures,
+        tensor_file_count,
+        tensor_bytes,
+        tokenizer_bytes,
+        estimated_training_memory_bytes,
+        safe_memory_budget_bytes: resource.safe_memory_budget_bytes,
+        available_memory_bytes: resource.available_memory_bytes,
+        likely_to_fit,
