@@ -835,7 +835,6 @@ pub fn create_training_plan(
     Ok(plan)
 }
 
-
 fn load_training_plan(root: &Path, plan_id: &str) -> Result<TrainingPlan, String> {
     if !valid_id(plan_id) {
         return Err("Invalid training plan ID.".into());
@@ -1137,7 +1136,9 @@ pub fn get_training_job(job_id: String) -> Result<TrainingJobStatus, String> {
 
 #[tauri::command]
 pub fn cancel_training(job_id: String) -> Result<TrainingJobStatus, String> {
-    let cancel = training_cancels().lock().map_err(|_| "Training cancellation state is unavailable.".to_owned())?
+    let cancel = training_cancels()
+        .lock()
+        .map_err(|_| "Training cancellation state is unavailable.".to_owned())?
         .get(&job_id)
         .cloned()
         .ok_or("Training job is not running in this Sia process.".to_owned())?;
