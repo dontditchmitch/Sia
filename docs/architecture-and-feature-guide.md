@@ -194,7 +194,7 @@ Plans are JSON schema version 1 under app-data `training/plans`. Writes use a un
 
 **Checkpoint safety boundary:** Harpia writes epoch checkpoint state under the run output directory and Sia retains that directory. Cancellation is cooperative and takes effect after the active epoch checkpoint. Restarting a cancelled or failed plan enables Harpia resume. Sia verifies non-empty adapter, adapter-config, and training-report files before marking a run complete. No automatic checkpoint retention/deletion policy is implemented.
 
-Chat inference remains independent. Starting training loads the Hugging Face base model into Harpia's CPU training runtime and updates LoRA adapter parameters; it does not modify the original base-model directory. The existing chat runtime remains GGUF-only.
+Chat inference remains independent. Starting training loads the Hugging Face base model into Harpia's CPU training runtime and updates LoRA adapter parameters; it does not modify the original base-model directory. The existing chat runtime remains GGUF-only. A separate `hf_runtime.rs` wrapper has been added for CPU Hugging Face inference using Harpia `TextGenerator`, with optional PEFT adapter merge and model-native chat-template rendering; it is not yet registered as an active Chat backend.
 
 ## Models, checkpoints, and data content
 
@@ -226,3 +226,10 @@ Sia invokes Harpia 0.3.0 train_lora_sft from a dedicated Rust worker thread. One
 The Training UI polls get_training_job for job state, epoch, optimizer step, percentage, and latest loss. cancel_training sets a cooperative cancellation flag. Harpia checks stop_after only after an epoch checkpoint, so cancellation may take until the current epoch completes. Checkpoints and PEFT artifacts are written under app-data training/runs/<plan-id>. Harpia's checkpoint is used when a cancelled or failed plan is restarted.
 
 The run exports adapter_model.safetensors, adapter_config.json, and train.json; Sia verifies these files before marking the plan complete. Adapter loading into Sia's existing GGUF chat engine is not implemented. Memory estimates are heuristic. Real-model smoke tests, cross-platform CI verification, and packaged runtime validation remain outstanding.
+
+
+## Harpia CPU Hugging Face inference foundation (0.9.0 development)
+
+Sia pins `harpia-local = 0.3.0` alongside the training crates. `src-tauri/src/hf_runtime.rs` provides a separate CPU-only runtime wrapper. It canonicalizes the base-model and optional adapter directories, checks the PEFT adapter's required non-empty `adapter_config.json` and `adapter_model.safetensors` files, and delegates loading/LoRA merge to `TextGenerator::load_with_adapter` using CPU/F32. Generation renders the supplied Harpia `Message` sequence through the model's own chat template, tokenizes without adding a duplicate special-token layer, and bounds requested output to 1–2,048 tokens.
+
+The module currently has tests using Harpia's generated tiny Qwen2 fixture for CPU load/generation, missing adapter artifact rejection, and invalid request bounds. These are deterministic plumbing tests with random weights; they do not establish useful language quality or validate a real trained adapter. This runtime wrapper is intentionally not yet connected to the Tauri inference state, model selector, or persisted conversation flow. Existing GGUF chat behavior remains unchanged until that integration is implemented and tested.
