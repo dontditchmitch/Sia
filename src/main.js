@@ -801,7 +801,7 @@ createTrainingPlanButton?.addEventListener("click", async () => {
     batchSize: Number(document.querySelector("#training-batch").value),
     sequenceLength: Number(trainingSequenceSelect.value),
     learningRate: Number(document.querySelector("#training-learning-rate").value),
-    checkpointEverySteps: Number(document.querySelector("#training-checkpoint-interval").value),
+    checkpointEverySteps: 100, // Harpia checkpoints at epoch boundaries; this field is reserved.
   };
   if (!config.datasetId || !config.modelId) {
     trainingPreflightStatus.textContent = "Select both a verified prepared dataset and an imported base model.";
