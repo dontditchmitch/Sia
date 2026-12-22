@@ -214,3 +214,7 @@
 - Run **51163404962** reached Windows and Ubuntu jobs but failed before Rust tests/Cargo checks because `training.rs` was syntactically truncated during a formatting-only file update. Restored the missing test and model-inspection sections in commit `ee4ff7d`; a fresh CI run is required.
 - Frontend syntax passed in run **51163404962**. Rust tests and Cargo checks were skipped; no passing Rust validation is claimed.
 - Persisted the selected resource profile with each training plan and re-evaluate its safe memory budget at start time; legacy plan files default to the balanced profile.
+
+### Source recovery correction (2026-12-22)
+- The first restoration of `training.rs` still omitted the closing fields and delimiters of `inspect_training_model`, so the fresh Windows and Ubuntu runs failed at `cargo fmt` before tests or Cargo checks.
+- Restored the exact function tail from the preceding verified branch revision in commit `fbeae08`. Fresh CI is required; Rust validation remains unconfirmed.
