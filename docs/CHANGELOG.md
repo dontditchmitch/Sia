@@ -233,12 +233,20 @@
 - Added pinned `harpia-local 0.3.0` dependency and an isolated CPU Hugging Face inference wrapper supporting Llama/Qwen2 base directories with optional PEFT LoRA adapter loading.
 - Added validation for canonical model/adapter directories, required adapter artifacts, chat-template rendering, tokenization, and bounded generation length.
 - Added tiny Qwen2 CPU runtime tests for load/generation and invalid adapter/request handling. These tests await CI on the new commits.
-- The runtime wrapper is not yet connected to Chat's active backend, model selection, or persisted conversation flow. GGUF chat remains unchanged. Real trained-adapter validation remains outstanding.
+- The runtime wrapper was initially isolated; the subsequent Chat integration is recorded below. Real trained-adapter validation remains outstanding.
 
 ### Completed-adapter discovery (2026-12-22)
 - Added the `list_trained_adapters` Tauri command. It lists only training plans marked completed whose adapter configuration, adapter weights, and training report are present and non-empty.
 - Adapter paths are canonicalized and constrained to Sia's managed `training/runs` directory before being exposed to the frontend.
-- This is a discovery API only; Chat selection and loading are still pending. The timestamp currently exposed is the plan creation time, not a measured completion time.
+- The discovery API is now used by the Chat adapter selector and load command. The timestamp currently exposed is the plan creation time, not a measured completion time.
 - CI for this change is pending.
 
 - Hardened completed-adapter discovery by canonicalizing each required artifact and rejecting symlinked files that resolve outside the run directory; added a unit test for missing, valid, and empty artifacts.
+
+### Unified GGUF / Hugging Face Chat integration (2026-12-22)
+- Replaced the single-engine inference payload with a backend enum that retains the existing llama-rs GGUF engine and can also hold the Harpia Hugging Face runtime.
+- Added Tauri commands to create adapter-bound conversations and load a registered Hugging Face base model with a completed LoRA adapter.
+- Chat now lists completed adapters, creates a conversation bound to the base-model and adapter IDs, and loads the selected backend. GGUF selection and loading remain available.
+- Conversation records now persist a backend discriminator and optional adapter ID. Existing records without these fields deserialize as GGUF conversations.
+- Hugging Face generation replays up to the latest 80 saved messages when context restoration is enabled; otherwise it starts from the system prompt plus the new message. Generation is bounded to 256 new tokens in the current Chat integration.
+- The integration is awaiting Windows/Ubuntu CI. A real trained-adapter smoke test and packaged desktop validation are still required before PR #6 can be considered merge-ready.
