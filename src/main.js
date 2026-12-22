@@ -175,6 +175,7 @@ const modelImportButton = document.querySelector("#import-model");
 const modelRefreshButton = document.querySelector("#refresh-models");
 const modelImportStatus = document.querySelector("#model-import-status");
 const chatModelSelect = document.querySelector("#chat-model-select");
+const chatAdapterSelect = document.querySelector("#chat-adapter-select");
 const loadChatModelButton = document.querySelector("#load-chat-model");
 const unloadChatModelButton = document.querySelector("#unload-chat-model");
 const chatModelStatus = document.querySelector("#chat-model-status");
@@ -189,6 +190,7 @@ const restoreContextToggle = document.querySelector("#restore-context");
 let currentConversationId = null;
 let currentConversationModelId = null;
 let importedModels = [];
+let importedAdapters = [];
 
 function addChatMessage(role, content) {
   const message = document.createElement("article");
@@ -209,6 +211,7 @@ function updateChatAvailability(loaded) {
   unloadChatModelButton.disabled = !loaded;
   loadChatModelButton.disabled = loaded;
   chatModelSelect.disabled = loaded;
+  chatAdapterSelect.disabled = loaded;
 }
 
 function populateChatModels(models) {
@@ -228,6 +231,30 @@ function populateChatModels(models) {
     chatModelSelect.append(option);
   }
   loadChatModelButton.disabled = false;
+}
+
+function populateChatAdapters(adapters) {
+  importedAdapters = adapters;
+  chatAdapterSelect.replaceChildren();
+  const gguf = document.createElement("option");
+  gguf.value = "";
+  gguf.textContent = "Use selected GGUF model";
+  chatAdapterSelect.append(gguf);
+  for (const adapter of adapters) {
+    const option = document.createElement("option");
+    option.value = adapter.id;
+    option.textContent = `${adapter.name} · ${adapter.architecture} · ${adapter.baseModelName}`;
+    chatAdapterSelect.append(option);
+  }
+}
+
+async function refreshTrainedAdapters() {
+  try {
+    const adapters = await invoke("list_trained_adapters");
+    populateChatAdapters(adapters);
+  } catch (error) {
+    chatModelStatus.textContent = `Could not load trained adapters: ${String(error)}`;
+  }
 }
 
 function renderModelList(models) {
@@ -321,34 +348,61 @@ modelImportButton?.addEventListener("click", async () => {
 
 loadChatModelButton?.addEventListener("click", async () => {
   const modelId = chatModelSelect.value;
-  if (!modelId) return;
+  const adapterId = chatAdapterSelect.value;
+  const adapter = adapterId ? importedAdapters.find(item => item.id === adapterId) : null;
+  if (adapterId && !adapter) {
+    chatModelStatus.textContent = "The selected trained adapter is no longer available. Refresh and select it again.";
+    return;
+  }
+  if (!adapter && !modelId) return;
   loadChatModelButton.disabled = true;
   chatModelStatus.textContent = "Loading model into memory. This may take a while…";
   try {
-    if (currentConversationModelId && currentConversationModelId !== modelId) throw new Error("The selected conversation belongs to a different model. Create a new chat or choose a matching conversation.");
-    if (!currentConversationId) {
-      const model = importedModels.find(item => item.id === modelId);
-      if (!model) throw new Error("The selected model is no longer in the local library.");
-      await createConversationForModel(model.id, model.name);
+    if (adapter) {
+      if (currentConversationModelId && (currentConversationModelId !== adapter.baseModelId)) {
+        throw new Error("The selected conversation belongs to a different base model. Create a new chat or choose a matching conversation.");
+      }
+      if (!currentConversationId) {
+        const conversation = await invoke("create_hf_conversation", {
+          baseModelId: adapter.baseModelId,
+          adapterId: adapter.id,
+        });
+        await refreshConversations(conversation.id);
+        await renderConversation(conversation);
+      }
+      const status = await invoke("load_hf_model", {
+        baseModelId: adapter.baseModelId,
+        adapterId: adapter.id,
+        conversationId: currentConversationId,
+      });
+      chatModelStatus.textContent = `Loaded ${status.modelName} · ${status.architecture} · ${status.backend}`;
+      conversationNote.textContent = "Hugging Face base model and trained adapter are bound to this saved conversation.";
+      updateChatAvailability(true);
+    } else {
+      if (currentConversationModelId && currentConversationModelId !== modelId) throw new Error("The selected conversation belongs to a different model. Create a new chat or choose a matching conversation.");
+      if (!currentConversationId) {
+        const model = importedModels.find(item => item.id === modelId);
+        if (!model) throw new Error("The selected model is no longer in the local library.");
+        await createConversationForModel(model.id, model.name);
+      }
+      const status = await invoke("load_model", {
+        modelId,
+        conversationId: currentConversationId,
+        restoreContext: restoreContextToggle.checked,
+      });
+      const restored = status.restoredTurns ?? 0;
+      const omitted = status.omittedTurns ?? 0;
+      conversationNote.textContent = restoreContextToggle.checked
+        ? `Restored ${restored} recent turns${omitted ? ` · ${omitted} older turns omitted by the context budget` : ""}.`
+        : "Context restoration is off. The model starts with a fresh context.";
+      chatModelStatus.textContent = `Loaded ${status.modelName} · ${status.architecture} · ${status.backend} · ${status.contextLength} context · ${restored} turns restored`;
+      updateChatAvailability(true);
     }
-    const status = await invoke("load_model", {
-      modelId,
-      conversationId: currentConversationId,
-      restoreContext: restoreContextToggle.checked,
-    });
-    const restored = status.restoredTurns ?? 0;
-    const omitted = status.omittedTurns ?? 0;
-    conversationNote.textContent = restoreContextToggle.checked
-      ? `Restored ${restored} recent turns${omitted ? ` · ${omitted} older turns omitted by the context budget` : ""}.`
-      : "Context restoration is off. The model starts with a fresh context.";
-    chatModelStatus.textContent = `Loaded ${status.modelName} · ${status.architecture} · ${status.backend} · ${status.contextLength} context · ${restored} turns restored`;
-    updateChatAvailability(true);
   } catch (error) {
     chatModelStatus.textContent = `Could not load model: ${String(error)}`;
     loadChatModelButton.disabled = false;
   }
 });
-
 unloadChatModelButton?.addEventListener("click", async () => {
   unloadChatModelButton.disabled = true;
   try {
@@ -431,6 +485,7 @@ async function renderConversation(conversation) {
     chatModelStatus.textContent = "Model unloaded to prevent mixing conversation context. Load the selected conversation's model to continue.";
   }
   chatModelSelect.value = conversation.modelId;
+  chatAdapterSelect.value = conversation.adapterId || "";
   conversationNote.textContent = "Saved transcript restored. Model context starts fresh when loaded; previous turns are not replayed.";
 }
 
@@ -485,14 +540,24 @@ conversationSelect?.addEventListener("change", async () => {
 newConversationButton?.addEventListener("click", async () => {
   newConversationButton.disabled = true;
   try {
+    const adapter = importedAdapters.find(item => item.id === chatAdapterSelect.value);
     const model = importedModels.find(item => item.id === chatModelSelect.value);
-    if (!model) throw new Error("Import and select a model before creating a conversation.");
+    if (!adapter && !model) throw new Error("Select an imported GGUF model or a completed trained adapter first.");
     const status = await invoke("get_model_status");
     if (status.loaded) {
       await invoke("unload_model");
       updateChatAvailability(false);
     }
-    await createConversationForModel(model.id, model.name);
+    if (adapter) {
+      const conversation = await invoke("create_hf_conversation", {
+        baseModelId: adapter.baseModelId,
+        adapterId: adapter.id,
+      });
+      await refreshConversations(conversation.id);
+      await renderConversation(conversation);
+    } else {
+      await createConversationForModel(model.id, model.name);
+    }
     chatModelStatus.textContent = "New conversation ready. Load its model to begin.";
   } catch (error) {
     conversationNote.textContent = `Could not create conversation: ${String(error)}`;
@@ -895,6 +960,7 @@ function renderTrainingJob(job) {
     window.clearInterval(trainingPollTimer);
     trainingPollTimer = 0;
     void refreshTrainingPlans();
+    void refreshTrainedAdapters();
   }
 }
 
