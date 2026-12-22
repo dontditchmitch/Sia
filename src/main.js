@@ -680,6 +680,7 @@ const trainingSequenceSelect = document.querySelector("#training-sequence");
 const createTrainingPlanButton = document.querySelector("#create-training-plan");
 const trainingPreflightStatus = document.querySelector("#training-preflight-status");
 const trainingPlanList = document.querySelector("#training-plan-list");
+let latestTrainingPlanId = "";
 
 function fillTrainingSelect(select, items, emptyLabel, labelFor) {
   const previous = select.value;
@@ -814,6 +815,9 @@ createTrainingPlanButton?.addEventListener("click", async () => {
       profile: profileSelect.value,
       config,
     });
+    latestTrainingPlanId = plan.id;
+    document.querySelector("#start-training").disabled = !plan.likelyToFit;
+    document.querySelector("#training-job-status").textContent = plan.likelyToFit ? "Plan is ready. Start CPU LoRA training when you are ready." : "Training is blocked by the current memory estimate.";
     trainingPreflightStatus.replaceChildren();
     const heading = document.createElement("strong");
     heading.className = plan.likelyToFit ? "fit-positive" : "fit-warning";
@@ -855,6 +859,87 @@ createTrainingPlanButton?.addEventListener("click", async () => {
     trainingPreflightStatus.textContent = "Training preflight failed: " + String(error);
   } finally {
     createTrainingPlanButton.disabled = false;
+  }
+});
+
+
+let activeTrainingJobId = "";
+let trainingPollTimer = 0;
+
+function renderTrainingJob(job) {
+  const target = document.querySelector("#training-job-status");
+  target.replaceChildren();
+  const heading = document.createElement("strong");
+  heading.textContent = `${job.status.toUpperCase()} · ${job.progressPercent}%`;
+  target.append(heading);
+  for (const [label, value] of [
+    ["Epoch", `${job.epoch}/${job.epochs}`],
+    ["Step", `${job.step}/${job.totalSteps}`],
+    ["Latest loss", job.loss == null ? "—" : Number(job.loss).toFixed(5)],
+    ["Adapter output", job.outputDirectory],
+    ["Status", job.message],
+  ]) {
+    const row = document.createElement("div");
+    row.className = "hardware-row";
+    const key = document.createElement("span");
+    key.textContent = label;
+    const detail = document.createElement("strong");
+    detail.textContent = value;
+    row.append(key, detail);
+    target.append(row);
+  }
+  const running = ["queued", "preparing", "running"].includes(job.status);
+  document.querySelector("#cancel-training").disabled = !running;
+  document.querySelector("#start-training").disabled = running || !latestTrainingPlanId;
+  if (!running && trainingPollTimer) {
+    window.clearInterval(trainingPollTimer);
+    trainingPollTimer = 0;
+    void refreshTrainingPlans();
+  }
+}
+
+async function pollTrainingJob() {
+  if (!activeTrainingJobId) return;
+  try {
+    const job = await invoke("get_training_job", { jobId: activeTrainingJobId });
+    renderTrainingJob(job);
+  } catch (error) {
+    document.querySelector("#training-job-status").textContent = "Could not read training job status: " + String(error);
+    if (trainingPollTimer) window.clearInterval(trainingPollTimer);
+    trainingPollTimer = 0;
+  }
+}
+
+document.querySelector("#start-training")?.addEventListener("click", async () => {
+  if (!latestTrainingPlanId) {
+    document.querySelector("#training-job-status").textContent = "Create a training plan first.";
+    return;
+  }
+  const button = document.querySelector("#start-training");
+  button.disabled = true;
+  document.querySelector("#training-job-status").textContent = "Starting CPU LoRA training…";
+  try {
+    const job = await invoke("start_training", { planId: latestTrainingPlanId });
+    activeTrainingJobId = job.jobId;
+    renderTrainingJob(job);
+    if (trainingPollTimer) window.clearInterval(trainingPollTimer);
+    trainingPollTimer = window.setInterval(pollTrainingJob, 1000);
+    await pollTrainingJob();
+  } catch (error) {
+    button.disabled = false;
+    document.querySelector("#training-job-status").textContent = "Could not start training: " + String(error);
+  }
+});
+
+document.querySelector("#cancel-training")?.addEventListener("click", async () => {
+  if (!activeTrainingJobId) return;
+  const button = document.querySelector("#cancel-training");
+  button.disabled = true;
+  try {
+    const job = await invoke("cancel_training", { jobId: activeTrainingJobId });
+    renderTrainingJob(job);
+  } catch (error) {
+    document.querySelector("#training-job-status").textContent = "Could not request cancellation: " + String(error);
   }
 });
 
