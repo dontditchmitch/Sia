@@ -131,7 +131,8 @@ mod tests {
         harpia_local::testing::qwen2(&model).unwrap();
 
         let result = HfRuntime::load(&model, Some(&adapter));
-        assert!(result.unwrap_err().contains("adapter_config.json"));
+        assert!(result.is_err());
+        assert!(result.err().unwrap().contains("adapter_config.json"));
 
         std::fs::remove_dir_all(root).unwrap();
     }
