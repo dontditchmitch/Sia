@@ -770,7 +770,7 @@ pub fn create_training_plan(
         "Harpia checkpoints optimizer/model state at epoch boundaries; the UI exposes cancellation between epochs.".to_owned(),
     ];
     if !fits {
-        warnings.push("Estimated memory exceeds the current profile budget. Reduce model size, batch size, or sequence length before a future training attempt.".to_owned());
+        warnings.push("Estimated memory exceeds the current profile budget. Reduce model size, gradient accumulation, or sequence length before starting training.".to_owned());
     }
     let completed_preflight_steps = vec![
         "Dataset manifest, source, and prepared artifact integrity verified".to_owned(),
@@ -801,7 +801,7 @@ pub fn create_training_plan(
         checkpoint_strategy: "Harpia LoRA SFT writes resumable state under the run checkpoint directory at epoch boundaries; Sia retains the run directory and resumes from the last valid epoch checkpoint.".to_owned(),
         execution_started: false,
         progress_percent: 0,
-        progress_stage: "Preflight complete; training execution is not implemented".to_owned(),
+        progress_stage: "Preflight complete; ready for CPU LoRA training".to_owned(),
         completed_preflight_steps,
         warnings,
     };
