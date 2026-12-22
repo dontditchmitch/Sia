@@ -212,3 +212,5 @@
 ### CI follow-up (2026-12-22)
 - Updated `.github/workflows/ci.yml` so pushes to `0.9.0-cpu-lora-training` trigger the same Windows/Ubuntu Rust checks and frontend syntax validation as pushes to `main`; pull requests targeting `main` remain covered.
 - The latest branch commit still has no workflow runs or combined status checks reported by GitHub. Do not treat the workflow change as validation; repository Actions settings/permissions may need review.
+
+- Persisted the selected resource profile with each training plan and re-evaluate its safe memory budget at start time; legacy plan files default to the balanced profile.
