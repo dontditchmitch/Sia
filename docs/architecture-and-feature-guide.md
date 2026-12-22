@@ -28,7 +28,7 @@ Sia is a lightweight, local-first desktop application for creating, training, ma
 
 - **Chat:** choose an imported model, load/unload it, submit messages, and display complete responses from local CPU inference. Versioned transcripts persist locally; runtime token context remains session-only.
 - **Datasets:** local JSON conversation preview, validation, normalization, JSONL preparation, manifests, and dataset listing.
-- **Training:** inspect a separate Hugging Face model directory for supported Llama/Qwen2 causal-LM architecture, tokenizer metadata, and safetensors shards; estimate CPU fine-tuning memory against current resources. Legacy GGUF-based plans remain preflight-only. Actual LoRA training, dataset tokenization, adapter output, progress, and checkpoint execution are not implemented.
+- **Training:** inspect/register separate Hugging Face Llama/Qwen2 causal-LM directories; verify prepared JSONL and model tokenizer/chat template; preview assistant-only token masks; create resource-gated plans; run CPU LoRA SFT on a background thread; poll progress/loss; cancel between epochs; resume epoch checkpoints; export PEFT adapter artifacts. GGUF inference remains a separate runtime and cannot yet load these adapters.
 - **Models:** local GGUF v2/v3 import, bounded header/metadata validation, and registry listing.
 - **Settings:** resource profile selection, point-in-time resource status, workload preflight estimates, persisted preferences, and local storage directory overview.
 
@@ -215,3 +215,14 @@ The supported project scripts are `npm run dev` and `npm run build`; both genera
 ## Documentation lifecycle
 
 Every update must modify this guide, `docs/CHANGELOG.md`, and a versioned technical dump. README/build instructions must match implementation. Record actual test/build outcomes; never label unrun checks as passing.
+
+
+## CPU LoRA SFT execution (0.9.0 development)
+
+A saved training plan is a preflight record. Starting a plan revalidates the plan, dataset source/prepared checksums and JSONL structure, registered HF model path and weight size, model tokenizer/chat template, and current conservative memory gate. Sia regenerates assistant-only token masks before loading weights.
+
+Sia invokes Harpia 0.3.0 train_lora_sft from a dedicated Rust worker thread. One training job is allowed per process. The UI batch-size field maps to Harpia gradient accumulation; the runner uses Harpia default LoRA rank/alpha/target modules, cosine schedule, global norm clipping, and CPU backend. Tokenized samples are held in memory for the job; no persistent cache is created.
+
+The Training UI polls get_training_job for job state, epoch, optimizer step, percentage, and latest loss. cancel_training sets a cooperative cancellation flag. Harpia checks stop_after only after an epoch checkpoint, so cancellation may take until the current epoch completes. Checkpoints and PEFT artifacts are written under app-data training/runs/<plan-id>. Harpia's checkpoint is used when a cancelled or failed plan is restarted.
+
+The run exports adapter_model.safetensors, adapter_config.json, and train.json; Sia verifies these files before marking the plan complete. Adapter loading into Sia's existing GGUF chat engine is not implemented. Memory estimates are heuristic. Real-model smoke tests, cross-platform CI verification, and packaged runtime validation remain outstanding.
