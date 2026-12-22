@@ -20,12 +20,20 @@
 - Parser tests for multiple records and turns, CRLF boundaries, missing assistant targets, unsupported roles, empty assistant content, malformed JSON, and empty input.
 - Updated README, architecture guide, changelog, and the 0.9.0 update dump as the branch evolved.
 
+### CPU LoRA execution
+- Added start_training, get_training_job, and cancel_training Tauri commands. A single CPU training job runs on a dedicated background thread; concurrent jobs are rejected.
+- Start revalidates the saved plan, dataset manifest/checksums and prepared JSONL, registered Hugging Face model, tokenizer, chat template, and conservative memory gate before training.
+- Rebuilds assistant-only tokenized samples and calls Harpia 0.3.0 train_lora_sft with configured learning rate, gradient accumulation, sequence length, cosine schedule, clipping, and CPU backend.
+- UI polls live epoch/step/progress/loss and supports cancellation between epoch checkpoints. Cancellation is not immediate during an optimizer step or epoch.
+- Harpia writes resumable epoch checkpoint state and PEFT adapter files to training/runs/<plan-id>; Sia verifies required adapter/config/report files before marking a run completed.
+- Restarting a cancelled or failed plan resumes from the last available Harpia checkpoint. Adapter loading into GGUF chat is not included.
+
 ### Backend findings and limitations
 - Harpia documents Llama/Qwen2 decoder SFT using tokenized samples with assistant-only loss masks and a progress callback.
 - Source inspection of Harpia 0.3.0 LoRA implementation shows configured LoRA dropout is passed into the training decoder and optimizer state is saved/restored at epoch boundaries. This conflicts with the crate-level overview, so Sia needs dependency-level regression tests before exposing guarantees.
 - Harpia's `stop_after` is epoch-granular, not immediate mid-batch cancellation.
 - Harpia 0.3.0 exposes `harpia_local::TextGenerator::load_with_adapter` to merge PEFT adapters into Hugging Face Llama/Qwen2 model directories. Sia has not integrated this runtime; the existing `llama-rs` chat path remains GGUF-based.
-- No Harpia training invocation, persistent token cache, training job manager, adapter export, or real-model smoke test is implemented. Tokenizer/template rendering and assistant-only loss-mask generation exist in preview mode only.
+- No persistent token cache is implemented; tokenized samples are held in memory for a training job. Real-model smoke tests, adapter inference tests, and CI verification of the new execution path remain pending.
 - The model memory estimate is heuristic and cannot guarantee that training will fit, especially on 4 GB systems. CI run 49829792371 caught one additional rustfmt layout difference in the message conversion iterator; corrected in commit 5a1cb73cc965686a3299056753ca9ee62f2dea84. A newer CI run must validate the full tokenization implementation. CI run 49830374944 found one final rustfmt expansion in the long-conversation test fixture; corrected in commit ff1ec9056b33aed123becdeb06c3e8b3ff17e783. CI run 49830087988 also caught import-list wrapping; the exact rustfmt layout is now committed in 148c3ae7f9ea31228ab3ea736af2e3d629f8eb17. CI run 49830644129 found the same required expansion for the short assistant-mask test message literals; corrected in commit d7c8fa61b0ebf962c03a81d7dc43c9609ed4bb5a.
 
 ### Verification
