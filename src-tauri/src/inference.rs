@@ -21,6 +21,7 @@ struct LoadedModel {
     architecture: String,
     backend: InferenceBackend,
     adapter_id: Option<String>,
+    restore_context: bool,
     restored_turns: u32,
     omitted_turns: u32,
     context_tokens: u32,
@@ -189,6 +190,7 @@ pub async fn load_model(
             architecture: architecture.clone(),
             backend: InferenceBackend::Gguf(chat),
             adapter_id: None,
+            restore_context,
             restored_turns,
             omitted_turns,
             context_tokens,
@@ -200,7 +202,7 @@ pub async fn load_model(
             model_id: Some(id),
             model_name: Some(name),
             architecture: Some(architecture),
-            backend: "CPU".to_owned(),
+            backend: "GGUF · CPU".to_owned(),
             context_length,
             restored_turns,
             omitted_turns,
@@ -219,6 +221,7 @@ pub async fn load_hf_model(
     base_model_id: String,
     adapter_id: String,
     conversation_id: String,
+    restore_context: bool,
 ) -> Result<ModelStatus, String> {
     let conversation = crate::conversations::load_for_inference(&app, &conversation_id)?;
     if conversation.backend != "huggingface"
@@ -255,6 +258,7 @@ pub async fn load_hf_model(
             architecture: model.architecture.clone(),
             backend: InferenceBackend::HuggingFace(runtime),
             adapter_id: Some(adapter.id),
+            restore_context,
             restored_turns: 0,
             omitted_turns: 0,
             context_tokens: 0,
@@ -277,9 +281,9 @@ pub async fn load_hf_model(
     .map_err(|error| format!("Hugging Face model-loading worker failed: {error}"))?
 }
 
-fn hf_messages(conversation: &crate::conversations::Conversation, current: &str) -> Vec<Message> {
+fn hf_messages(conversation: &crate::conversations::Conversation, current: &str, restore_context: bool) -> Vec<Message> {
     let mut messages = vec![Message::new(Role::System, SYSTEM_PROMPT)];
-    let start = conversation.messages.len().saturating_sub(80);
+    let start = if restore_context { conversation.messages.len().saturating_sub(80) } else { conversation.messages.len() };
     for item in conversation.messages.iter().skip(start) {
         let role = if item.role == "user" { Role::User } else { Role::Assistant };
         messages.push(Message::new(role, item.content.clone()));
@@ -325,7 +329,7 @@ pub async fn send_message(
                 {
                     return Err("The loaded Hugging Face adapter does not match this conversation.".into());
                 }
-                runtime.generate(&hf_messages(&conversation, &message), 256)?
+                runtime.generate(&hf_messages(&conversation, &message, loaded.restore_context), 256)?
             }
         };
         crate::conversations::append_turn(&app, &conversation_id, &loaded.id, &message, &response)?;
