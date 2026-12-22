@@ -234,3 +234,9 @@
 - Added validation for canonical model/adapter directories, required adapter artifacts, chat-template rendering, tokenization, and bounded generation length.
 - Added tiny Qwen2 CPU runtime tests for load/generation and invalid adapter/request handling. These tests await CI on the new commits.
 - The runtime wrapper is not yet connected to Chat's active backend, model selection, or persisted conversation flow. GGUF chat remains unchanged. Real trained-adapter validation remains outstanding.
+
+### Completed-adapter discovery (2026-12-22)
+- Added the `list_trained_adapters` Tauri command. It lists only training plans marked completed whose adapter configuration, adapter weights, and training report are present and non-empty.
+- Adapter paths are canonicalized and constrained to Sia's managed `training/runs` directory before being exposed to the frontend.
+- This is a discovery API only; Chat selection and loading are still pending. The timestamp currently exposed is the plan creation time, not a measured completion time.
+- CI for this change is pending.
