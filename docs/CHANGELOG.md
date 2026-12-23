@@ -272,3 +272,11 @@
 - GGUF inference behavior is unchanged. This does not expand the model's context capacity.
 
 - CI follow-up (2026-12-23): initial context-management runs failed only at `cargo fmt --check`; frontend syntax passed, while Rust tests/Cargo checks were skipped. Applied the exact rustfmt layout correction in commit `16a53ba`. Fresh cross-platform CI is required.
+
+
+### Live Hugging Face context feedback (2026-12-23)
+- Hugging Face generation now returns prompt token usage, the detected context-window length, and the number of oldest saved turns trimmed to fit the request.
+- Chat displays `prompt tokens / context tokens` after a successful HF generation and reports whether history was automatically trimmed.
+- Added validation that restored history begins with the system message, ends with the current user message, and contains complete oldest user/assistant pairs before trimming; malformed role ordering returns a diagnostic.
+- `send_message` now returns a structured camelCase result for both backends. GGUF response text remains available as `text`; HF-only context metrics are null for GGUF.
+- Cross-platform CI for this change is pending. Real-model/adapter smoke testing remains outstanding.
