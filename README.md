@@ -166,3 +166,7 @@ This integration is newly implemented. The latest CI passed frontend syntax and 
 ### Hugging Face Chat generation controls (0.9.0 development)
 
 For Hugging Face + LoRA conversations, Chat exposes a **Max new tokens** setting from 16 to 2,048 (default 256). The value is validated in the frontend and Rust command before generation. The existing **Restore recent context** toggle controls whether saved conversation turns are included; when disabled, only the system prompt and current message are sent. These controls currently apply to Hugging Face generation; the GGUF backend continues using its runtime defaults. The token limit bounds generated output, not the input context, and does not guarantee that a prompt fits the model's context window.
+
+
+### Hugging Face context management
+Hugging Face + LoRA chat reads `max_position_embeddings` from the imported model's `config.json`. Before generation, Sia tokenizes the rendered chat prompt with that model's tokenizer and removes the oldest complete saved user/assistant turns until the prompt plus requested output fits the detected context window. The system prompt and current message are retained. If those alone exceed the window, generation is rejected with a size diagnostic. This is token-aware prompt fitting; it does not enlarge the model's architectural context window. GGUF context handling remains controlled by its existing runtime.
