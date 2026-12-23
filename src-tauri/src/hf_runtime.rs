@@ -8,6 +8,7 @@ pub struct HfRuntime {
     generator: TextGenerator,
     base_model: PathBuf,
     adapter: Option<PathBuf>,
+    context_length: usize,
 }
 
 impl HfRuntime {
@@ -41,6 +42,18 @@ impl HfRuntime {
             })
             .transpose()?;
 
+        let config_path = base_model.join("config.json");
+        let config_text = std::fs::read_to_string(&config_path)
+            .map_err(|error| format!("Could not read Hugging Face model config.json: {error}"))?;
+        let config: serde_json::Value = serde_json::from_str(&config_text)
+            .map_err(|error| format!("Hugging Face config.json is invalid: {error}"))?;
+        let context_length = config
+            .get("max_position_embeddings")
+            .and_then(serde_json::Value::as_u64)
+            .filter(|value| (128..=1_000_000).contains(value))
+            .ok_or("Model config must declare max_position_embeddings between 128 and 1,000,000.")?
+            as usize;
+
         let generator = TextGenerator::load_with_adapter(
             &base_model,
             adapter.as_deref(),
@@ -53,10 +66,13 @@ impl HfRuntime {
             generator,
             base_model,
             adapter,
+            context_length,
         })
     }
 
-    /// Generate one reply from the supplied model-native chat messages.
+    /// Generate a reply while keeping prompt + requested output inside the model context.
+    /// Oldest complete user/assistant turns are removed first; system and current user
+    /// messages are retained. The prompt is measured with the model's own tokenizer.
     pub fn generate(&self, messages: &[Message], max_new_tokens: u32) -> Result<String, String> {
         if messages.is_empty() {
             return Err("At least one chat message is required.".into());
@@ -64,23 +80,40 @@ impl HfRuntime {
         if !(1..=2048).contains(&max_new_tokens) {
             return Err("Generation length must be between 1 and 2,048 tokens.".into());
         }
-        let prompt = self
-            .generator
-            .render_chat(messages)
-            .map_err(|error| format!("Could not render the model chat template: {error}"))?;
-        let encoding = self
-            .generator
-            .tokenizer()
-            .encode(&prompt, false)
-            .map_err(|error| format!("Could not tokenize the chat prompt: {error}"))?;
+
+        let mut selected = messages.to_vec();
+        let (prompt, encoding) = loop {
+            let prompt = self.generator.render_chat(&selected)
+                .map_err(|error| format!("Could not render the model chat template: {error}"))?;
+            let encoding = self.generator.tokenizer().encode(&prompt, false)
+                .map_err(|error| format!("Could not tokenize the chat prompt: {error}"))?;
+            if encoding.ids.len().saturating_add(max_new_tokens as usize) <= self.context_length {
+                break (prompt, encoding);
+            }
+
+            // Keep the system prompt and final current-user message; remove the
+            // oldest saved user/assistant pair. If no complete pair remains,
+            // the current request itself is too large for this model.
+            if selected.len() <= 3 {
+                return Err(format!(
+                    "This message needs {} prompt tokens plus {} output tokens, exceeding the model's {}-token context window. Shorten the message or lower Max new tokens.",
+                    encoding.ids.len(), max_new_tokens, self.context_length
+                ));
+            }
+            selected.drain(1..3);
+        };
+        let _ = prompt;
         let params = GenerationParams {
             max_new_tokens,
             ..self.generator.default_params()
         };
-        self.generator
-            .generate_with(&encoding.ids, &params, None, |_| {})
+        self.generator.generate_with(&encoding.ids, &params, None, |_| {})
             .map(|result| result.text)
             .map_err(|error| format!("Local Hugging Face generation failed: {error}"))
+    }
+
+    pub fn context_length(&self) -> usize {
+        self.context_length
     }
 
     pub fn base_model_path(&self) -> &Path {
