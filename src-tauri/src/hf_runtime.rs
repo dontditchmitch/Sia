@@ -3,6 +3,15 @@ use harpia_core::types::Message;
 use harpia_local::{DType, Device, TextGenerator};
 use std::path::{Path, PathBuf};
 
+/// Per-request context accounting returned after successful Hugging Face generation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HfGenerationResult {
+    pub text: String,
+    pub prompt_tokens: usize,
+    pub context_length: usize,
+    pub trimmed_turns: usize,
+}
+
 /// CPU Hugging Face inference runtime with an optional PEFT LoRA adapter.
 pub struct HfRuntime {
     generator: TextGenerator,
@@ -73,7 +82,7 @@ impl HfRuntime {
     /// Generate a reply while keeping prompt + requested output inside the model context.
     /// Oldest complete user/assistant turns are removed first; system and current user
     /// messages are retained. The prompt is measured with the model's own tokenizer.
-    pub fn generate(&self, messages: &[Message], max_new_tokens: u32) -> Result<String, String> {
+    pub fn generate(&self, messages: &[Message], max_new_tokens: u32) -> Result<HfGenerationResult, String> {
         if messages.is_empty() {
             return Err("At least one chat message is required.".into());
         }
@@ -81,7 +90,13 @@ impl HfRuntime {
             return Err("Generation length must be between 1 and 2,048 tokens.".into());
         }
 
+        if messages.first().map(|message| message.role) != Some(harpia_core::types::Role::System)
+            || messages.last().map(|message| message.role) != Some(harpia_core::types::Role::User)
+        {
+            return Err("Chat history must start with a system message and end with the current user message.".into());
+        }
         let mut selected = messages.to_vec();
+        let mut trimmed_turns = 0usize;
         let encoding = loop {
             let prompt = self
                 .generator
@@ -105,16 +120,28 @@ impl HfRuntime {
                     encoding.ids.len(), max_new_tokens, self.context_length
                 ));
             }
+            if selected.get(1).map(|message| message.role) != Some(harpia_core::types::Role::User)
+                || selected.get(2).map(|message| message.role) != Some(harpia_core::types::Role::Assistant)
+            {
+                return Err("Saved chat history is not composed of complete user/assistant turns; reload the conversation before retrying.".into());
+            }
             selected.drain(1..3);
+            trimmed_turns += 1;
         };
         let params = GenerationParams {
             max_new_tokens,
             ..self.generator.default_params()
         };
-        self.generator
+        let text = self.generator
             .generate_with(&encoding.ids, &params, None, |_| {})
             .map(|result| result.text)
-            .map_err(|error| format!("Local Hugging Face generation failed: {error}"))
+            .map_err(|error| format!("Local Hugging Face generation failed: {error}"))?;
+        Ok(HfGenerationResult {
+            text,
+            prompt_tokens: encoding.ids.len(),
+            context_length: self.context_length,
+            trimmed_turns,
+        })
     }
 
     pub fn context_length(&self) -> usize {
