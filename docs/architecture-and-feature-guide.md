@@ -255,3 +255,9 @@ The Chat toolbar retains the GGUF model selector and adds a trained-adapter sele
 For Hugging Face conversations, generation builds model-native Harpia messages from the system prompt and up to 80 recent saved messages when context restoration is enabled. With restoration disabled, only the system prompt and current user message are sent. Replies are appended to the local conversation store. The current integration uses a fixed 256-token generation limit and does not expose Hugging Face context-window sizing or generation controls in the UI.
 
 The new backend is CPU-only and Harpia loads FP32 weights. Tiny fixture tests do not establish that a large real model fits available memory or that a trained adapter produces useful output. Real-model adapter smoke testing, inference resource preflight, and packaged desktop validation remain outstanding.
+
+## Hugging Face Chat generation controls (0.9.0 development)
+
+The Chat workspace exposes a maximum-new-token control for the Hugging Face + LoRA backend. It defaults to 256 and accepts integer values from 16 through 2,048. The frontend validates the value before invoking `send_message`; the Rust command repeats the validation, and `HfRuntime::generate` retains its own 1–2,048 bound. The chosen value is passed to Harpia as `GenerationParams.max_new_tokens` for that request. GGUF chat ignores this value and continues to use the GGUF engine's configured generation defaults.
+
+The existing Restore recent context checkbox remains the context-history control. When enabled, Hugging Face generation receives up to the latest 80 saved messages; when disabled, it receives only the system prompt and current user message. This is a message-count cap, not a token-budget guarantee or a control over the model's architectural context length. Prompt-token budgeting and configurable context-window sizing remain future work.
