@@ -262,3 +262,11 @@
 - Passed the selected limit through the Tauri `send_message` command to Harpia generation; Rust validates the range independently of frontend validation.
 - Retained the Restore recent context toggle (up to 80 saved messages); documented that it is not a model context-window/token-budget control.
 - GGUF generation behavior remains unchanged and continues to use runtime defaults.
+
+
+### Token-aware Hugging Face context management (2026-12-23)
+- Detects the Hugging Face model's architectural context length from `config.json` (`max_position_embeddings`) and reports it in model status.
+- Measures the rendered prompt with the loaded model's tokenizer before generation.
+- Automatically removes the oldest saved user/assistant turns until prompt plus requested output fits; preserves the system prompt and current user message.
+- Rejects a request that still exceeds the context window after saved history is removed, with a diagnostic to shorten the message or reduce output length.
+- GGUF inference behavior is unchanged. This does not expand the model's context capacity.
