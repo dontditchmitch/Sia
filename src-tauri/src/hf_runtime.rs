@@ -82,7 +82,11 @@ impl HfRuntime {
     /// Generate a reply while keeping prompt + requested output inside the model context.
     /// Oldest complete user/assistant turns are removed first; system and current user
     /// messages are retained. The prompt is measured with the model's own tokenizer.
-    pub fn generate(&self, messages: &[Message], max_new_tokens: u32) -> Result<HfGenerationResult, String> {
+    pub fn generate(
+        &self,
+        messages: &[Message],
+        max_new_tokens: u32,
+    ) -> Result<HfGenerationResult, String> {
         if messages.is_empty() {
             return Err("At least one chat message is required.".into());
         }
@@ -121,7 +125,8 @@ impl HfRuntime {
                 ));
             }
             if selected.get(1).map(|message| &message.role) != Some(&harpia_core::types::Role::User)
-                || selected.get(2).map(|message| &message.role) != Some(&harpia_core::types::Role::Assistant)
+                || selected.get(2).map(|message| &message.role)
+                    != Some(&harpia_core::types::Role::Assistant)
             {
                 return Err("Saved chat history is not composed of complete user/assistant turns; reload the conversation before retrying.".into());
             }
@@ -132,7 +137,8 @@ impl HfRuntime {
             max_new_tokens,
             ..self.generator.default_params()
         };
-        let text = self.generator
+        let text = self
+            .generator
             .generate_with(&encoding.ids, &params, None, |_| {})
             .map(|result| result.text)
             .map_err(|error| format!("Local Hugging Face generation failed: {error}"))?;
