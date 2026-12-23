@@ -1183,6 +1183,14 @@ pub fn list_training_plans(app: AppHandle) -> Result<Vec<TrainingPlan>, String> 
 }
 
 fn has_valid_adapter_artifacts(directory: &Path) -> bool {
+    // Canonicalize the parent as well as each artifact. Windows canonicalize()
+    // may add an extended-length prefix (\\?\\), so comparing against the
+    // caller's non-canonical temp/app path incorrectly rejects valid files.
+    let canonical_directory = match directory.canonicalize() {
+        Ok(path) if path.is_dir() => path,
+        _ => return false,
+    };
+
     [
         "adapter_config.json",
         "adapter_model.safetensors",
@@ -1190,8 +1198,8 @@ fn has_valid_adapter_artifacts(directory: &Path) -> bool {
     ]
     .iter()
     .all(|name| {
-        let path = match directory.join(name).canonicalize() {
-            Ok(path) if path.starts_with(directory) => path,
+        let path = match canonical_directory.join(name).canonicalize() {
+            Ok(path) if path.starts_with(&canonical_directory) => path,
             _ => return false,
         };
         fs::metadata(path)
