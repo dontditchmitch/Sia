@@ -442,9 +442,17 @@ chatForm?.addEventListener("submit", async (event) => {
     const response = await invoke("send_message", { conversationId: currentConversationId, message, maxNewTokens });
     pending.remove();
     addChatMessage("user", message);
-    addChatMessage("assistant", response || "(The model returned an empty response.)");
+    addChatMessage("assistant", response.text || "(The model returned an empty response.)");
     await refreshConversations();
-    chatModelStatus.textContent = "Ready · CPU inference";
+    if (response.promptTokens != null && response.contextLength != null) {
+      const usage = `${response.promptTokens.toLocaleString()} / ${response.contextLength.toLocaleString()} context tokens`;
+      conversationNote.textContent = response.trimmedTurns
+        ? `${usage} · automatically trimmed ${response.trimmedTurns} oldest saved turn${response.trimmedTurns === 1 ? "" : "s"} to fit.`
+        : `${usage} · no saved turns trimmed.`;
+      chatModelStatus.textContent = "Ready · Hugging Face CPU inference";
+    } else {
+      chatModelStatus.textContent = "Ready · CPU inference";
+    }
   } catch (error) {
     pending.remove();
     chatInput.value = message;
