@@ -170,3 +170,8 @@ For Hugging Face + LoRA conversations, Chat exposes a **Max new tokens** setting
 
 ### Hugging Face context management
 Hugging Face + LoRA chat reads `max_position_embeddings` from the imported model's `config.json`. Before generation, Sia tokenizes the rendered chat prompt with that model's tokenizer and removes the oldest complete saved user/assistant turns until the prompt plus requested output fits the detected context window. The system prompt and current message are retained. If those alone exceed the window, generation is rejected with a size diagnostic. This is token-aware prompt fitting; it does not enlarge the model's architectural context window. GGUF context handling remains controlled by its existing runtime.
+
+
+## Live Hugging Face context feedback (0.9.0 development)
+
+Each successful Hugging Face + LoRA chat request now returns the rendered prompt token count, the model's detected context-window length, and the number of oldest saved turns removed to fit the request. Chat displays this usage after generation and explicitly reports automatic history trimming. GGUF requests retain their existing response text behavior inside the new structured command result. Context accounting describes prompt tokens before generation; it is not a measure of generated-token usage. Real trained-adapter validation remains outstanding.
