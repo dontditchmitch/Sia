@@ -252,4 +252,4 @@
 - The integration is awaiting Windows/Ubuntu CI. A real trained-adapter smoke test and packaged desktop validation are still required before PR #6 can be considered merge-ready.
 
 - Added a regression test confirming legacy conversation JSON without backend/adapter fields defaults to the GGUF backend.
-- The first unified-inference CI attempt reached the formatting gate and failed on rustfmt-only differences in conversations.rs, inference.rs, and training.rs. These formatting differences were corrected; new CI is pending.
+- Follow-up CI passed frontend syntax, Ubuntu formatting/tests/build checks, and Windows formatting, but Windows tests exposed a path-normalization bug in completed-adapter artifact validation. The validator now canonicalizes the run directory before checking canonical artifact paths; rerun CI is required.
