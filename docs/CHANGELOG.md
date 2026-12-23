@@ -282,3 +282,5 @@
 - Cross-platform CI for this change is pending. Real-model/adapter smoke testing remains outstanding.
 
 - Follow-up review made role-boundary checks borrow role values rather than moving them from messages; architecture and README status text was also synchronized with the already-integrated Hugging Face backend. CI for the complete context-feedback update remains pending.
+
+- CI on the initial context-feedback commits failed at `cargo fmt --check` on both Windows and Ubuntu. Frontend syntax passed; Rust tests and Cargo checks were skipped by the workflow gate. Applied the exact rustfmt line-wrapping changes in `006e094` and `69a09b0`; fresh CI is required before considering the update validated.
