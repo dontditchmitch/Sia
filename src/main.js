@@ -187,6 +187,7 @@ const conversationSelect = document.querySelector("#conversation-select");
 const newConversationButton = document.querySelector("#new-conversation");
 const conversationNote = document.querySelector("#conversation-note");
 const restoreContextToggle = document.querySelector("#restore-context");
+const generationTokenLimit = document.querySelector("#generation-token-limit");
 let currentConversationId = null;
 let currentConversationModelId = null;
 let importedModels = [];
@@ -434,7 +435,11 @@ chatForm?.addEventListener("submit", async (event) => {
   chatTranscript.scrollTop = chatTranscript.scrollHeight;
   try {
     if (!currentConversationId) throw new Error("Create or select a conversation before sending.");
-    const response = await invoke("send_message", { conversationId: currentConversationId, message });
+    const maxNewTokens = Number(generationTokenLimit.value);
+    if (!Number.isInteger(maxNewTokens) || maxNewTokens < 16 || maxNewTokens > 2048) {
+      throw new Error("Maximum new tokens must be a whole number from 16 to 2,048.");
+    }
+    const response = await invoke("send_message", { conversationId: currentConversationId, message, maxNewTokens });
     pending.remove();
     addChatMessage("user", message);
     addChatMessage("assistant", response || "(The model returned an empty response.)");
