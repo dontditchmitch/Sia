@@ -252,4 +252,6 @@
 - The integration is awaiting Windows/Ubuntu CI. A real trained-adapter smoke test and packaged desktop validation are still required before PR #6 can be considered merge-ready.
 
 - Added a regression test confirming legacy conversation JSON without backend/adapter fields defaults to the GGUF backend.
-- Follow-up CI passed frontend syntax, Ubuntu formatting/tests/build checks, and Windows formatting, but Windows tests exposed a path-normalization bug in completed-adapter artifact validation. The validator now canonicalizes the run directory before checking canonical artifact paths; rerun CI is required.
+- Follow-up CI passed frontend syntax, Ubuntu formatting/tests/build checks, and Windows formatting, but Windows tests exposed a path-normalization bug in completed-adapter artifact validation. The validator now canonicalizes the run directory before checking canonical artifact paths.
+- The follow-up CI runs for the path fix and documentation commits all passed: frontend syntax, Windows formatting/tests/Cargo check, and Ubuntu formatting/tests/Cargo check.
+- Added a Hugging Face CPU inference memory admission check: estimate FP32 weight expansion, adapter weights, and 1.5 GiB runtime overhead; compare against both safe profile budget and current available memory; repeat the check immediately before model loading. Added unit tests for estimate arithmetic, overflow saturation, and both budget boundaries.
