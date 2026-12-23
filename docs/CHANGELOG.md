@@ -270,3 +270,5 @@
 - Automatically removes the oldest saved user/assistant turns until prompt plus requested output fits; preserves the system prompt and current user message.
 - Rejects a request that still exceeds the context window after saved history is removed, with a diagnostic to shorten the message or reduce output length.
 - GGUF inference behavior is unchanged. This does not expand the model's context capacity.
+
+- CI follow-up (2026-12-23): initial context-management runs failed only at `cargo fmt --check`; frontend syntax passed, while Rust tests/Cargo checks were skipped. Applied the exact rustfmt layout correction in commit `16a53ba`. Fresh cross-platform CI is required.
