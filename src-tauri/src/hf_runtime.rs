@@ -90,8 +90,8 @@ impl HfRuntime {
             return Err("Generation length must be between 1 and 2,048 tokens.".into());
         }
 
-        if messages.first().map(|message| message.role) != Some(harpia_core::types::Role::System)
-            || messages.last().map(|message| message.role) != Some(harpia_core::types::Role::User)
+        if messages.first().map(|message| &message.role) != Some(&harpia_core::types::Role::System)
+            || messages.last().map(|message| &message.role) != Some(&harpia_core::types::Role::User)
         {
             return Err("Chat history must start with a system message and end with the current user message.".into());
         }
@@ -120,8 +120,8 @@ impl HfRuntime {
                     encoding.ids.len(), max_new_tokens, self.context_length
                 ));
             }
-            if selected.get(1).map(|message| message.role) != Some(harpia_core::types::Role::User)
-                || selected.get(2).map(|message| message.role) != Some(harpia_core::types::Role::Assistant)
+            if selected.get(1).map(|message| &message.role) != Some(&harpia_core::types::Role::User)
+                || selected.get(2).map(|message| &message.role) != Some(&harpia_core::types::Role::Assistant)
             {
                 return Err("Saved chat history is not composed of complete user/assistant turns; reload the conversation before retrying.".into());
             }
