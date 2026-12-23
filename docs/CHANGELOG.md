@@ -255,3 +255,10 @@
 - Follow-up CI passed frontend syntax, Ubuntu formatting/tests/build checks, and Windows formatting, but Windows tests exposed a path-normalization bug in completed-adapter artifact validation. The validator now canonicalizes the run directory before checking canonical artifact paths.
 - The follow-up CI runs for the path fix and documentation commits all passed: frontend syntax, Windows formatting/tests/Cargo check, and Ubuntu formatting/tests/Cargo check.
 - Added a Hugging Face CPU inference memory admission check: estimate FP32 weight expansion, adapter weights, and 1.5 GiB runtime overhead; compare against both safe profile budget and current available memory; repeat the check immediately before model loading. Added unit tests for estimate arithmetic, overflow saturation, and both budget boundaries.
+
+
+### Chat generation controls follow-up (2026-12-23)
+- Added a Chat setting for Hugging Face + LoRA maximum output tokens, default 256 and bounded to 16–2,048.
+- Passed the selected limit through the Tauri `send_message` command to Harpia generation; Rust validates the range independently of frontend validation.
+- Retained the Restore recent context toggle (up to 80 saved messages); documented that it is not a model context-window/token-budget control.
+- GGUF generation behavior remains unchanged and continues to use runtime defaults.
