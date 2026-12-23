@@ -398,8 +398,13 @@ pub async fn send_message(
                 if conversation.backend != "gguf" || loaded.adapter_id.is_some() {
                     return Err("The loaded GGUF model does not match this conversation.".into());
                 }
-                (chat.chat(&message)
-                    .map_err(|error| format!("Generation failed: {error}"))?, None, None, 0)
+                (
+                    chat.chat(&message)
+                        .map_err(|error| format!("Generation failed: {error}"))?,
+                    None,
+                    None,
+                    0,
+                )
             }
             InferenceBackend::HuggingFace(runtime) => {
                 if conversation.backend != "huggingface"
@@ -414,11 +419,21 @@ pub async fn send_message(
                     &hf_messages(&conversation, &message, loaded.restore_context),
                     max_new_tokens,
                 )?;
-                (result.text, Some(result.prompt_tokens as u32), Some(result.context_length as u32), result.trimmed_turns as u32)
+                (
+                    result.text,
+                    Some(result.prompt_tokens as u32),
+                    Some(result.context_length as u32),
+                    result.trimmed_turns as u32,
+                )
             }
         };
         crate::conversations::append_turn(&app, &conversation_id, &loaded.id, &message, &response)?;
-        Ok(ChatGenerationResult { text: response, prompt_tokens, context_length, trimmed_turns })
+        Ok(ChatGenerationResult {
+            text: response,
+            prompt_tokens,
+            context_length,
+            trimmed_turns,
+        })
     })
     .await
     .map_err(|error| format!("Inference worker failed: {error}"))?
