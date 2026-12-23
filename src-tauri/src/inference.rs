@@ -46,6 +46,26 @@ const SYSTEM_PROMPT: &str =
     "You are Sia, a helpful local AI assistant. Be clear, accurate, and concise.";
 const RESTORE_MAX_TURNS: usize = 40;
 const RESTORE_INPUT_RESERVE: usize = 128;
+const HF_INFERENCE_OVERHEAD_BYTES: u64 = 1536 * 1024 * 1024;
+
+/// Conservative CPU admission estimate for Harpia's FP32 model loading path.
+fn estimate_hf_inference_memory(base_model_bytes: u64, adapter_bytes: u64) -> u64 {
+    base_model_bytes.saturating_mul(2)
+        .saturating_add(adapter_bytes.saturating_mul(2))
+        .saturating_add(HF_INFERENCE_OVERHEAD_BYTES)
+}
+
+fn check_hf_inference_budget(estimated_bytes: u64, safe_budget_bytes: u64, available_bytes: u64) -> Result<(), String> {
+    if estimated_bytes > safe_budget_bytes || estimated_bytes > available_bytes {
+        return Err(format!(
+            "Hugging Face CPU inference preflight blocked loading: estimated need is {:.2} GiB, safe budget is {:.2} GiB, and available memory is {:.2} GiB. Choose a smaller model, close other applications, or select a different resource profile. This estimate cannot guarantee allocation success.",
+            estimated_bytes as f64 / 1024_f64.powi(3),
+            safe_budget_bytes as f64 / 1024_f64.powi(3),
+            available_bytes as f64 / 1024_f64.powi(3),
+        ));
+    }
+    Ok(())
+}
 
 fn build_restoration_prompt(
     engine: &Engine,
@@ -224,7 +244,11 @@ pub async fn load_hf_model(
     adapter_id: String,
     conversation_id: String,
     restore_context: bool,
+    profile: String,
 ) -> Result<ModelStatus, String> {
+    if !matches!(profile.as_str(), "efficiency" | "balanced" | "performance") {
+        return Err("Resource profile must be efficiency, balanced, or performance.".into());
+    }
     let conversation = crate::conversations::load_for_inference(&app, &conversation_id)?;
     if conversation.backend != "huggingface"
         || conversation.model_id != base_model_id
@@ -245,6 +269,14 @@ pub async fn load_hf_model(
         .find(|item| item.id == adapter_id && item.base_model_id == base_model_id)
         .ok_or("The selected trained adapter is unavailable or belongs to another base model.")?;
 
+    let adapter_weights = Path::new(&adapter.adapter_directory).join("adapter_model.safetensors");
+    let adapter_bytes = std::fs::metadata(&adapter_weights)
+        .map_err(|error| format!("Could not inspect selected adapter weights: {error}"))?
+        .len();
+    let estimate = estimate_hf_inference_memory(model.file_size_bytes, adapter_bytes);
+    let resources = crate::resource::inspect(&profile);
+    check_hf_inference_budget(estimate, resources.safe_memory_budget_bytes, resources.available_memory_bytes)?;
+
     let state = Arc::clone(&state.0);
     tauri::async_runtime::spawn_blocking(move || {
         let mut guard = state
@@ -253,6 +285,8 @@ pub async fn load_hf_model(
         if guard.is_some() {
             return Err("Unload the current model before loading another.".to_owned());
         }
+        let latest = crate::resource::inspect(&profile);
+        check_hf_inference_budget(estimate, latest.safe_memory_budget_bytes, latest.available_memory_bytes)?;
         let runtime = crate::hf_runtime::HfRuntime::load(
             Path::new(&model.path),
             Some(Path::new(&adapter.adapter_directory)),
@@ -405,4 +439,27 @@ pub fn get_model_status(state: State<'_, InferenceState>) -> Result<ModelStatus,
             context_tokens: 0,
         },
     })
+}
+
+#[cfg(test)]
+mod hf_memory_preflight_tests {
+    use super::*;
+
+    #[test]
+    fn hf_inference_estimate_accounts_for_weight_expansion_and_overhead() {
+        let estimate = estimate_hf_inference_memory(2 * 1024 * 1024 * 1024, 256 * 1024 * 1024);
+        assert_eq!(estimate, 6 * 1024 * 1024 * 1024);
+    }
+
+    #[test]
+    fn hf_inference_estimate_saturates_on_overflow() {
+        assert_eq!(estimate_hf_inference_memory(u64::MAX, 1), u64::MAX);
+    }
+
+    #[test]
+    fn hf_inference_budget_requires_safe_and_available_memory() {
+        assert!(check_hf_inference_budget(100, 100, 100).is_ok());
+        assert!(check_hf_inference_budget(101, 100, 200).is_err());
+        assert!(check_hf_inference_budget(101, 200, 100).is_err());
+    }
 }
