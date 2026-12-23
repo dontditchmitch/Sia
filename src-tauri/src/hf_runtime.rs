@@ -82,13 +82,18 @@ impl HfRuntime {
         }
 
         let mut selected = messages.to_vec();
-        let (prompt, encoding) = loop {
-            let prompt = self.generator.render_chat(&selected)
+        let encoding = loop {
+            let prompt = self
+                .generator
+                .render_chat(&selected)
                 .map_err(|error| format!("Could not render the model chat template: {error}"))?;
-            let encoding = self.generator.tokenizer().encode(&prompt, false)
+            let encoding = self
+                .generator
+                .tokenizer()
+                .encode(&prompt, false)
                 .map_err(|error| format!("Could not tokenize the chat prompt: {error}"))?;
             if encoding.ids.len().saturating_add(max_new_tokens as usize) <= self.context_length {
-                break (prompt, encoding);
+                break encoding;
             }
 
             // Keep the system prompt and final current-user message; remove the
@@ -102,12 +107,12 @@ impl HfRuntime {
             }
             selected.drain(1..3);
         };
-        let _ = prompt;
         let params = GenerationParams {
             max_new_tokens,
             ..self.generator.default_params()
         };
-        self.generator.generate_with(&encoding.ids, &params, None, |_| {})
+        self.generator
+            .generate_with(&encoding.ids, &params, None, |_| {})
             .map(|result| result.text)
             .map_err(|error| format!("Local Hugging Face generation failed: {error}"))
     }
