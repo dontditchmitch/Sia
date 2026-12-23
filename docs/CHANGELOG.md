@@ -280,3 +280,5 @@
 - Added validation that restored history begins with the system message, ends with the current user message, and contains complete oldest user/assistant pairs before trimming; malformed role ordering returns a diagnostic.
 - `send_message` now returns a structured camelCase result for both backends. GGUF response text remains available as `text`; HF-only context metrics are null for GGUF.
 - Cross-platform CI for this change is pending. Real-model/adapter smoke testing remains outstanding.
+
+- Follow-up review made role-boundary checks borrow role values rather than moving them from messages; architecture and README status text was also synchronized with the already-integrated Hugging Face backend. CI for the complete context-feedback update remains pending.
