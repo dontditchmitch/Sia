@@ -30,6 +30,15 @@ struct LoadedModel {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ChatGenerationResult {
+    pub text: String,
+    pub prompt_tokens: Option<u32>,
+    pub context_length: Option<u32>,
+    pub trimmed_turns: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ModelStatus {
     pub loaded: bool,
     pub model_id: Option<String>,
@@ -364,7 +373,7 @@ pub async fn send_message(
     conversation_id: String,
     message: String,
     max_new_tokens: u32,
-) -> Result<String, String> {
+) -> Result<ChatGenerationResult, String> {
     let message = message.trim().to_owned();
     if message.is_empty() {
         return Err("Enter a message before sending.".to_owned());
@@ -384,13 +393,13 @@ pub async fn send_message(
             .as_mut()
             .ok_or("Load a model before sending a message.")?;
         let conversation = crate::conversations::load_for_inference(&app, &conversation_id)?;
-        let response = match &mut loaded.backend {
+        let (response, prompt_tokens, context_length, trimmed_turns) = match &mut loaded.backend {
             InferenceBackend::Gguf(chat) => {
                 if conversation.backend != "gguf" || loaded.adapter_id.is_some() {
                     return Err("The loaded GGUF model does not match this conversation.".into());
                 }
-                chat.chat(&message)
-                    .map_err(|error| format!("Generation failed: {error}"))?
+                (chat.chat(&message)
+                    .map_err(|error| format!("Generation failed: {error}"))?, None, None, 0)
             }
             InferenceBackend::HuggingFace(runtime) => {
                 if conversation.backend != "huggingface"
@@ -401,14 +410,15 @@ pub async fn send_message(
                         "The loaded Hugging Face adapter does not match this conversation.".into(),
                     );
                 }
-                runtime.generate(
+                let result = runtime.generate(
                     &hf_messages(&conversation, &message, loaded.restore_context),
                     max_new_tokens,
-                )?
+                )?;
+                (result.text, Some(result.prompt_tokens as u32), Some(result.context_length as u32), result.trimmed_turns as u32)
             }
         };
         crate::conversations::append_turn(&app, &conversation_id, &loaded.id, &message, &response)?;
-        Ok(response)
+        Ok(ChatGenerationResult { text: response, prompt_tokens, context_length, trimmed_turns })
     })
     .await
     .map_err(|error| format!("Inference worker failed: {error}"))?
