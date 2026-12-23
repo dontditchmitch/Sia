@@ -50,12 +50,17 @@ const HF_INFERENCE_OVERHEAD_BYTES: u64 = 1536 * 1024 * 1024;
 
 /// Conservative CPU admission estimate for Harpia's FP32 model loading path.
 fn estimate_hf_inference_memory(base_model_bytes: u64, adapter_bytes: u64) -> u64 {
-    base_model_bytes.saturating_mul(2)
+    base_model_bytes
+        .saturating_mul(2)
         .saturating_add(adapter_bytes.saturating_mul(2))
         .saturating_add(HF_INFERENCE_OVERHEAD_BYTES)
 }
 
-fn check_hf_inference_budget(estimated_bytes: u64, safe_budget_bytes: u64, available_bytes: u64) -> Result<(), String> {
+fn check_hf_inference_budget(
+    estimated_bytes: u64,
+    safe_budget_bytes: u64,
+    available_bytes: u64,
+) -> Result<(), String> {
     if estimated_bytes > safe_budget_bytes || estimated_bytes > available_bytes {
         return Err(format!(
             "Hugging Face CPU inference preflight blocked loading: estimated need is {:.2} GiB, safe budget is {:.2} GiB, and available memory is {:.2} GiB. Choose a smaller model, close other applications, or select a different resource profile. This estimate cannot guarantee allocation success.",
@@ -275,7 +280,11 @@ pub async fn load_hf_model(
         .len();
     let estimate = estimate_hf_inference_memory(model.file_size_bytes, adapter_bytes);
     let resources = crate::resource::inspect(&profile);
-    check_hf_inference_budget(estimate, resources.safe_memory_budget_bytes, resources.available_memory_bytes)?;
+    check_hf_inference_budget(
+        estimate,
+        resources.safe_memory_budget_bytes,
+        resources.available_memory_bytes,
+    )?;
 
     let state = Arc::clone(&state.0);
     tauri::async_runtime::spawn_blocking(move || {
@@ -286,7 +295,11 @@ pub async fn load_hf_model(
             return Err("Unload the current model before loading another.".to_owned());
         }
         let latest = crate::resource::inspect(&profile);
-        check_hf_inference_budget(estimate, latest.safe_memory_budget_bytes, latest.available_memory_bytes)?;
+        check_hf_inference_budget(
+            estimate,
+            latest.safe_memory_budget_bytes,
+            latest.available_memory_bytes,
+        )?;
         let runtime = crate::hf_runtime::HfRuntime::load(
             Path::new(&model.path),
             Some(Path::new(&adapter.adapter_directory)),
