@@ -1,6 +1,6 @@
 # Sia — Architecture and Feature Guide
 
-**Status:** Living document | **Last updated:** 2026-12-22
+**Status:** Living document | **Last updated:** 2026-12-23
 
 This guide distinguishes implemented behavior from planned features. Update it whenever implementation changes.
 
@@ -28,7 +28,7 @@ Sia is a lightweight, local-first desktop application for creating, training, ma
 
 - **Chat:** choose an imported model, load/unload it, submit messages, and display complete responses from local CPU inference. Versioned transcripts persist locally; runtime token context remains session-only.
 - **Datasets:** local JSON conversation preview, validation, normalization, JSONL preparation, manifests, and dataset listing.
-- **Training:** inspect/register separate Hugging Face Llama/Qwen2 causal-LM directories; verify prepared JSONL and model tokenizer/chat template; preview assistant-only token masks; create resource-gated plans; run CPU LoRA SFT on a background thread; poll progress/loss; cancel between epochs; resume epoch checkpoints; export PEFT adapter artifacts. GGUF inference remains a separate runtime and cannot yet load these adapters.
+- **Training:** inspect/register separate Hugging Face Llama/Qwen2 causal-LM directories; verify prepared JSONL and model tokenizer/chat template; preview assistant-only token masks; create resource-gated plans; run CPU LoRA SFT on a background thread; poll progress/loss; cancel between epochs; resume epoch checkpoints; export PEFT adapter artifacts. Chat can select completed PEFT adapters through the separate Hugging Face CPU runtime; the existing GGUF engine remains independently supported.
 - **Models:** local GGUF v2/v3 import, bounded header/metadata validation, and registry listing.
 - **Settings:** resource profile selection, point-in-time resource status, workload preflight estimates, persisted preferences, and local storage directory overview.
 
@@ -56,7 +56,7 @@ The tokenizer and chat template must come from the selected model directory. Sia
 
 ### Checkpoint and inference boundary
 
-Source inspection of Harpia 0.3.0's `lora.rs` shows `Run::end_epoch` passing the optimizer to checkpoint save and `Run::resume` restoring it through checkpoint load; the training decoder also receives the configured LoRA dropout and is placed in training mode. This conflicts with the crate-level overview text, which appears stale. Sia must verify the behavior with dependency-level regression tests and a real interrupted/resumed run before making it a user-facing guarantee. Harpia's `stop_after` stops at an epoch boundary, not immediately in the middle of a batch. Harpia 0.3.0 exposes `harpia_local::TextGenerator::load_with_adapter`, which merges a PEFT adapter into a Hugging Face Llama/Qwen2 model directory. The `harpia-local` package README metadata appears stale, but its published rustdoc API and v0.3.0 source contain the implementation. Sia has not integrated this runtime; the current `llama-rs` GGUF chat path remains separate and cannot load PEFT adapters directly.
+Source inspection of Harpia 0.3.0's `lora.rs` shows `Run::end_epoch` passing the optimizer to checkpoint save and `Run::resume` restoring it through checkpoint load; the training decoder also receives the configured LoRA dropout and is placed in training mode. This conflicts with the crate-level overview text, which appears stale. Sia must verify the behavior with dependency-level regression tests and a real interrupted/resumed run before making it a user-facing guarantee. Harpia's `stop_after` stops at an epoch boundary, not immediately in the middle of a batch. Harpia 0.3.0 exposes `harpia_local::TextGenerator::load_with_adapter`, which merges a PEFT adapter into a Hugging Face Llama/Qwen2 model directory. The `harpia-local` package README metadata appears stale, but its published rustdoc API and v0.3.0 source contain the implementation. Sia has integrated this runtime as a selectable Chat backend alongside the separate `llama-rs` GGUF path; the GGUF engine itself does not load PEFT adapters.
 
 ### CI status for this branch
 
@@ -204,7 +204,7 @@ Chat inference remains independent. Starting training loads the Hugging Face bas
 
 ## Models, checkpoints, and data content
 
-The 0.4.0 storage folders and 0.5.0 GGUF registry are foundations. Training plans live under `training/plans`; each training run's checkpoints and adapter artifacts live under `training/runs/<plan-id>`. Adapter loading in chat and checkpoint retention UX remain future work. User data should not live in the installation directory.
+The 0.4.0 storage folders and 0.5.0 GGUF registry are foundations. Training plans live under `training/plans`; each training run's checkpoints and adapter artifacts live under `training/runs/<plan-id>`. Checkpoint retention UX remains future work. User data should not live in the installation directory.
 
 ## First launch, diagnostics, and recovery — planned
 
@@ -231,7 +231,7 @@ Sia invokes Harpia 0.3.0 train_lora_sft from a dedicated Rust worker thread. One
 
 The Training UI polls get_training_job for job state, epoch, optimizer step, percentage, and latest loss. cancel_training sets a cooperative cancellation flag. Harpia checks stop_after only after an epoch checkpoint, so cancellation may take until the current epoch completes. Checkpoints and PEFT artifacts are written under app-data training/runs/<plan-id>. Harpia's checkpoint is used when a cancelled or failed plan is restarted.
 
-The run exports adapter_model.safetensors, adapter_config.json, and train.json; Sia verifies these files before marking the plan complete. Adapter loading into Sia's existing GGUF chat engine is not implemented. Memory estimates are heuristic. Real-model smoke tests, cross-platform CI verification, and packaged runtime validation remain outstanding.
+The run exports adapter_model.safetensors, adapter_config.json, and train.json; Sia verifies these files before marking the plan complete. Adapters are loaded through the separate Hugging Face backend, not into the GGUF engine. Memory estimates are heuristic. Real trained-adapter smoke tests and packaged runtime validation remain outstanding.
 
 
 ## Harpia CPU Hugging Face inference foundation (0.9.0 development)
@@ -252,15 +252,15 @@ The Tauri inference state stores one active backend at a time: either the existi
 
 The Chat toolbar retains the GGUF model selector and adds a trained-adapter selector. Selecting an adapter creates a Hugging Face conversation bound to the base-model and adapter IDs. Conversation records include a backend discriminator and optional adapter ID; serde defaults allow older conversation JSON files without these fields to load as GGUF conversations. Switching conversations unloads the active backend to avoid carrying model state across sessions.
 
-For Hugging Face conversations, generation builds model-native Harpia messages from the system prompt and up to 80 recent saved messages when context restoration is enabled. With restoration disabled, only the system prompt and current user message are sent. Replies are appended to the local conversation store. The current integration uses a fixed 256-token generation limit and does not expose Hugging Face context-window sizing or generation controls in the UI.
+For Hugging Face conversations, generation builds model-native Harpia messages from the system prompt and up to 80 recent saved messages when context restoration is enabled. With restoration disabled, only the system prompt and current user message are sent. Replies are appended to the local conversation store. The UI exposes a maximum-new-token limit (16–2,048, default 256), detects the model context length from config, trims oldest saved turns by actual tokenizer count, and reports per-request prompt usage and trimmed-turn count.
 
-The new backend is CPU-only and Harpia loads FP32 weights. Tiny fixture tests do not establish that a large real model fits available memory or that a trained adapter produces useful output. Real-model adapter smoke testing, inference resource preflight, and packaged desktop validation remain outstanding.
+The new backend is CPU-only and Harpia loads FP32 weights. Tiny fixture tests do not establish that a large real model fits available memory or that a trained adapter produces useful output. Inference resource preflight is implemented as a conservative heuristic. Real trained-adapter smoke testing and packaged desktop validation remain outstanding.
 
 ## Hugging Face Chat generation controls (0.9.0 development)
 
 The Chat workspace exposes a maximum-new-token control for the Hugging Face + LoRA backend. It defaults to 256 and accepts integer values from 16 through 2,048. The frontend validates the value before invoking `send_message`; the Rust command repeats the validation, and `HfRuntime::generate` retains its own 1–2,048 bound. The chosen value is passed to Harpia as `GenerationParams.max_new_tokens` for that request. GGUF chat ignores this value and continues to use the GGUF engine's configured generation defaults.
 
-The existing Restore recent context checkbox remains the context-history control. When enabled, Hugging Face generation receives up to the latest 80 saved messages; when disabled, it receives only the system prompt and current user message. This is a message-count cap, not a token-budget guarantee or a control over the model's architectural context length. Prompt-token budgeting and configurable context-window sizing remain future work.
+The existing Restore recent context checkbox remains the context-history control. When enabled, Hugging Face generation receives up to the latest 80 saved messages; when disabled, it receives only the system prompt and current user message. This is a message-count cap, not a token-budget guarantee or a control over the model's architectural context length. Prompt-token budgeting is implemented using the model tokenizer; configurable architectural context-window sizing is intentionally not offered.
 
 
 ## Hugging Face context-window management
