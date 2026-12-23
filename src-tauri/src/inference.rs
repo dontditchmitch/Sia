@@ -304,6 +304,7 @@ pub async fn load_hf_model(
             Path::new(&model.path),
             Some(Path::new(&adapter.adapter_directory)),
         )?;
+        let context_length = runtime.context_length() as u32;
         let loaded = LoadedModel {
             id: model.id.clone(),
             name: format!("{} · fine-tuned", model.name),
@@ -314,7 +315,7 @@ pub async fn load_hf_model(
             restored_turns: 0,
             omitted_turns: 0,
             context_tokens: 0,
-            context_length: 0,
+            context_length,
         };
         *guard = Some(loaded);
         Ok(ModelStatus {
@@ -323,7 +324,7 @@ pub async fn load_hf_model(
             model_name: Some(format!("{} · fine-tuned", model.name)),
             architecture: Some(model.architecture),
             backend: "Hugging Face · CPU · LoRA".to_owned(),
-            context_length: 0,
+            context_length,
             restored_turns: 0,
             omitted_turns: 0,
             context_tokens: 0,
