@@ -362,6 +362,7 @@ pub async fn send_message(
     state: State<'_, InferenceState>,
     conversation_id: String,
     message: String,
+    max_new_tokens: u32,
 ) -> Result<String, String> {
     let message = message.trim().to_owned();
     if message.is_empty() {
@@ -369,6 +370,9 @@ pub async fn send_message(
     }
     if message.len() > 16_384 {
         return Err("Messages must be 16 KB or smaller.".to_owned());
+    }
+    if !(16..=2048).contains(&max_new_tokens) {
+        return Err("Generation length must be between 16 and 2,048 tokens.".to_owned());
     }
     let state = Arc::clone(&state.0);
     tauri::async_runtime::spawn_blocking(move || {
@@ -398,7 +402,7 @@ pub async fn send_message(
                 }
                 runtime.generate(
                     &hf_messages(&conversation, &message, loaded.restore_context),
-                    256,
+                    max_new_tokens,
                 )?
             }
         };
