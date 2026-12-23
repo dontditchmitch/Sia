@@ -62,6 +62,12 @@ Source inspection of Harpia 0.3.0's `lora.rs` shows `Run::end_epoch` passing the
 
 Run `49825426930` passed frontend syntax but both Windows and Ubuntu jobs failed at `cargo fmt --check`; that formatting was corrected. Run `49826591335` then failed before formatting because the JSONL parser's newline byte literals were over-escaped; they were corrected and CRLF coverage was added. CI runs 49827254313 and 49827295930 failed at rustfmt line wrapping in `training.rs`; those exact changes are now committed as `a8ac7d752f8e8a6e888401a794565c65ac02a3b5`. Fresh CI must confirm formatting and run parser tests/Cargo checks.
 
+## Hugging Face CPU inference memory preflight (0.9.0)
+
+Before loading a registered Hugging Face base model with a completed LoRA adapter, `load_hf_model` validates the selected resource profile and estimates memory as twice the on-disk base tensor bytes, twice the adapter safetensors bytes, plus 1.5 GiB for tokenizer, context, activations, and runtime overhead. The factor-of-two weight allowance is intended to cover common FP16/BF16 source tensors materialized as FP32 by the current Harpia runtime. Sia compares the estimate against both the profile's safe memory budget and currently available memory. It repeats the resource check inside the background loading worker immediately before Harpia initialization. If either limit is exceeded, loading is blocked with a message showing the estimate and both limits.
+
+This is a conservative admission heuristic, not an operating-system memory reservation or a guarantee that allocation will succeed. Actual requirements vary by architecture, tensor dtype, adapter rank, tokenizer, context length, allocator behavior, and other processes. The check applies to the Hugging Face + LoRA path; the existing GGUF load path is unchanged.
+
 ## System detection (0.2.0)
 
 The user requests a scan; frontend invokes `inspect_system`; Rust uses `sysinfo` and serializes the snapshot. Inventory includes OS/kernel, CPU identifiers and core counts, runtime CPU features, memory, and disk volumes. GPU enumeration is not implemented; unknown GPU state must not be presented as hardware absence.
