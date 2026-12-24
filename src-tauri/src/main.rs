@@ -2,6 +2,7 @@
 
 mod conversations;
 mod datasets;
+mod hf_runtime;
 mod inference;
 mod model;
 mod resource;
@@ -41,17 +42,27 @@ fn main() {
             model::list_models,
             model::import_model,
             inference::load_model,
+            inference::load_hf_model,
             inference::send_message,
             inference::unload_model,
             inference::get_model_status,
             conversations::create_conversation,
+            conversations::create_hf_conversation,
             conversations::list_conversations,
             conversations::get_conversation,
             datasets::preview_dataset,
             datasets::prepare_dataset,
             datasets::list_datasets,
+            training::inspect_training_model,
+            training::register_training_model,
+            training::list_training_models,
+            training::preview_training_data,
             training::create_training_plan,
-            training::list_training_plans
+            training::start_training,
+            training::get_training_job,
+            training::cancel_training,
+            training::list_training_plans,
+            training::list_trained_adapters
         ])
         .run(tauri::generate_context!())
         .expect("failed to run Sia desktop application");

@@ -1,3 +1,4 @@
+use harpia_core::types::{Message, Role};
 use llama_rs::engine::{ChatEngine, Engine, EngineConfig};
 use serde::Serialize;
 use std::{
@@ -9,15 +10,31 @@ use tauri::{AppHandle, Manager, State};
 #[derive(Default)]
 pub struct InferenceState(Arc<Mutex<Option<LoadedModel>>>);
 
+enum InferenceBackend {
+    Gguf(ChatEngine),
+    HuggingFace(crate::hf_runtime::HfRuntime),
+}
+
 struct LoadedModel {
     id: String,
     name: String,
     architecture: String,
-    chat: ChatEngine,
+    backend: InferenceBackend,
+    adapter_id: Option<String>,
+    restore_context: bool,
     restored_turns: u32,
     omitted_turns: u32,
     context_tokens: u32,
     context_length: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatGenerationResult {
+    pub text: String,
+    pub prompt_tokens: Option<u32>,
+    pub context_length: Option<u32>,
+    pub trimmed_turns: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -38,6 +55,31 @@ const SYSTEM_PROMPT: &str =
     "You are Sia, a helpful local AI assistant. Be clear, accurate, and concise.";
 const RESTORE_MAX_TURNS: usize = 40;
 const RESTORE_INPUT_RESERVE: usize = 128;
+const HF_INFERENCE_OVERHEAD_BYTES: u64 = 1536 * 1024 * 1024;
+
+/// Conservative CPU admission estimate for Harpia's FP32 model loading path.
+fn estimate_hf_inference_memory(base_model_bytes: u64, adapter_bytes: u64) -> u64 {
+    base_model_bytes
+        .saturating_mul(2)
+        .saturating_add(adapter_bytes.saturating_mul(2))
+        .saturating_add(HF_INFERENCE_OVERHEAD_BYTES)
+}
+
+fn check_hf_inference_budget(
+    estimated_bytes: u64,
+    safe_budget_bytes: u64,
+    available_bytes: u64,
+) -> Result<(), String> {
+    if estimated_bytes > safe_budget_bytes || estimated_bytes > available_bytes {
+        return Err(format!(
+            "Hugging Face CPU inference preflight blocked loading: estimated need is {:.2} GiB, safe budget is {:.2} GiB, and available memory is {:.2} GiB. Choose a smaller model, close other applications, or select a different resource profile. This estimate cannot guarantee allocation success.",
+            estimated_bytes as f64 / 1024_f64.powi(3),
+            safe_budget_bytes as f64 / 1024_f64.powi(3),
+            available_bytes as f64 / 1024_f64.powi(3),
+        ));
+    }
+    Ok(())
+}
 
 fn build_restoration_prompt(
     engine: &Engine,
@@ -129,8 +171,11 @@ pub async fn load_model(
     restore_context: bool,
 ) -> Result<ModelStatus, String> {
     let conversation = crate::conversations::load_for_inference(&app, &conversation_id)?;
-    if conversation.model_id != model_id {
-        return Err("The selected conversation belongs to a different model.".to_owned());
+    if conversation.model_id != model_id
+        || conversation.backend != "gguf"
+        || conversation.adapter_id.is_some()
+    {
+        return Err("The selected conversation does not belong to this GGUF model.".to_owned());
     }
     let models_root = model_storage_root(&app)?;
     let registry = crate::model::list(
@@ -180,7 +225,9 @@ pub async fn load_model(
             id: id.clone(),
             name: name.clone(),
             architecture: architecture.clone(),
-            chat,
+            backend: InferenceBackend::Gguf(chat),
+            adapter_id: None,
+            restore_context,
             restored_turns,
             omitted_turns,
             context_tokens,
@@ -192,7 +239,7 @@ pub async fn load_model(
             model_id: Some(id),
             model_name: Some(name),
             architecture: Some(architecture),
-            backend: "CPU".to_owned(),
+            backend: "GGUF · CPU".to_owned(),
             context_length,
             restored_turns,
             omitted_turns,
@@ -204,18 +251,138 @@ pub async fn load_model(
 }
 
 #[tauri::command]
+pub async fn load_hf_model(
+    app: AppHandle,
+    state: State<'_, InferenceState>,
+    base_model_id: String,
+    adapter_id: String,
+    conversation_id: String,
+    restore_context: bool,
+    profile: String,
+) -> Result<ModelStatus, String> {
+    if !matches!(profile.as_str(), "efficiency" | "balanced" | "performance") {
+        return Err("Resource profile must be efficiency, balanced, or performance.".into());
+    }
+    let conversation = crate::conversations::load_for_inference(&app, &conversation_id)?;
+    if conversation.backend != "huggingface"
+        || conversation.model_id != base_model_id
+        || conversation.adapter_id.as_deref() != Some(adapter_id.as_str())
+    {
+        return Err(
+            "The selected conversation belongs to a different Hugging Face model or adapter."
+                .into(),
+        );
+    }
+
+    let model = crate::training::list_training_models(app.clone())?
+        .into_iter()
+        .find(|item| item.id == base_model_id)
+        .ok_or("The Hugging Face base model is not registered.")?;
+    let adapter = crate::training::list_trained_adapters(app.clone())?
+        .into_iter()
+        .find(|item| item.id == adapter_id && item.base_model_id == base_model_id)
+        .ok_or("The selected trained adapter is unavailable or belongs to another base model.")?;
+
+    let adapter_weights = Path::new(&adapter.adapter_directory).join("adapter_model.safetensors");
+    let adapter_bytes = std::fs::metadata(&adapter_weights)
+        .map_err(|error| format!("Could not inspect selected adapter weights: {error}"))?
+        .len();
+    let estimate = estimate_hf_inference_memory(model.file_size_bytes, adapter_bytes);
+    let resources = crate::resource::inspect(&profile);
+    check_hf_inference_budget(
+        estimate,
+        resources.safe_memory_budget_bytes,
+        resources.available_memory_bytes,
+    )?;
+
+    let state = Arc::clone(&state.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = state
+            .lock()
+            .map_err(|_| "The model state lock is unavailable.".to_owned())?;
+        if guard.is_some() {
+            return Err("Unload the current model before loading another.".to_owned());
+        }
+        let latest = crate::resource::inspect(&profile);
+        check_hf_inference_budget(
+            estimate,
+            latest.safe_memory_budget_bytes,
+            latest.available_memory_bytes,
+        )?;
+        let runtime = crate::hf_runtime::HfRuntime::load(
+            Path::new(&model.path),
+            Some(Path::new(&adapter.adapter_directory)),
+        )?;
+        let context_length = runtime.context_length() as u32;
+        let loaded = LoadedModel {
+            id: model.id.clone(),
+            name: format!("{} · fine-tuned", model.name),
+            architecture: model.architecture.clone(),
+            backend: InferenceBackend::HuggingFace(runtime),
+            adapter_id: Some(adapter.id),
+            restore_context,
+            restored_turns: 0,
+            omitted_turns: 0,
+            context_tokens: 0,
+            context_length,
+        };
+        *guard = Some(loaded);
+        Ok(ModelStatus {
+            loaded: true,
+            model_id: Some(model.id),
+            model_name: Some(format!("{} · fine-tuned", model.name)),
+            architecture: Some(model.architecture),
+            backend: "Hugging Face · CPU · LoRA".to_owned(),
+            context_length,
+            restored_turns: 0,
+            omitted_turns: 0,
+            context_tokens: 0,
+        })
+    })
+    .await
+    .map_err(|error| format!("Hugging Face model-loading worker failed: {error}"))?
+}
+
+fn hf_messages(
+    conversation: &crate::conversations::Conversation,
+    current: &str,
+    restore_context: bool,
+) -> Vec<Message> {
+    let mut messages = vec![Message::new(Role::System, SYSTEM_PROMPT)];
+    let start = if restore_context {
+        conversation.messages.len().saturating_sub(80)
+    } else {
+        conversation.messages.len()
+    };
+    for item in conversation.messages.iter().skip(start) {
+        let role = if item.role == "user" {
+            Role::User
+        } else {
+            Role::Assistant
+        };
+        messages.push(Message::new(role, item.content.clone()));
+    }
+    messages.push(Message::new(Role::User, current));
+    messages
+}
+
+#[tauri::command]
 pub async fn send_message(
     app: AppHandle,
     state: State<'_, InferenceState>,
     conversation_id: String,
     message: String,
-) -> Result<String, String> {
+    max_new_tokens: u32,
+) -> Result<ChatGenerationResult, String> {
     let message = message.trim().to_owned();
     if message.is_empty() {
         return Err("Enter a message before sending.".to_owned());
     }
     if message.len() > 16_384 {
         return Err("Messages must be 16 KB or smaller.".to_owned());
+    }
+    if !(16..=2048).contains(&max_new_tokens) {
+        return Err("Generation length must be between 16 and 2,048 tokens.".to_owned());
     }
     let state = Arc::clone(&state.0);
     tauri::async_runtime::spawn_blocking(move || {
@@ -225,12 +392,48 @@ pub async fn send_message(
         let loaded = guard
             .as_mut()
             .ok_or("Load a model before sending a message.")?;
-        let response = loaded
-            .chat
-            .chat(&message)
-            .map_err(|error| format!("Generation failed: {error}"))?;
+        let conversation = crate::conversations::load_for_inference(&app, &conversation_id)?;
+        let (response, prompt_tokens, context_length, trimmed_turns) = match &mut loaded.backend {
+            InferenceBackend::Gguf(chat) => {
+                if conversation.backend != "gguf" || loaded.adapter_id.is_some() {
+                    return Err("The loaded GGUF model does not match this conversation.".into());
+                }
+                (
+                    chat.chat(&message)
+                        .map_err(|error| format!("Generation failed: {error}"))?,
+                    None,
+                    None,
+                    0,
+                )
+            }
+            InferenceBackend::HuggingFace(runtime) => {
+                if conversation.backend != "huggingface"
+                    || conversation.model_id != loaded.id
+                    || conversation.adapter_id != loaded.adapter_id
+                {
+                    return Err(
+                        "The loaded Hugging Face adapter does not match this conversation.".into(),
+                    );
+                }
+                let result = runtime.generate(
+                    &hf_messages(&conversation, &message, loaded.restore_context),
+                    max_new_tokens,
+                )?;
+                (
+                    result.text,
+                    Some(result.prompt_tokens as u32),
+                    Some(result.context_length as u32),
+                    result.trimmed_turns as u32,
+                )
+            }
+        };
         crate::conversations::append_turn(&app, &conversation_id, &loaded.id, &message, &response)?;
-        Ok(response)
+        Ok(ChatGenerationResult {
+            text: response,
+            prompt_tokens,
+            context_length,
+            trimmed_turns,
+        })
     })
     .await
     .map_err(|error| format!("Inference worker failed: {error}"))?
@@ -258,7 +461,10 @@ pub fn get_model_status(state: State<'_, InferenceState>) -> Result<ModelStatus,
             model_id: Some(model.id.clone()),
             model_name: Some(model.name.clone()),
             architecture: Some(model.architecture.clone()),
-            backend: "CPU".to_owned(),
+            backend: match &model.backend {
+                InferenceBackend::Gguf(_) => "GGUF · CPU".to_owned(),
+                InferenceBackend::HuggingFace(_) => "Hugging Face · CPU · LoRA".to_owned(),
+            },
             context_length: model.context_length,
             restored_turns: model.restored_turns,
             omitted_turns: model.omitted_turns,
@@ -276,4 +482,27 @@ pub fn get_model_status(state: State<'_, InferenceState>) -> Result<ModelStatus,
             context_tokens: 0,
         },
     })
+}
+
+#[cfg(test)]
+mod hf_memory_preflight_tests {
+    use super::*;
+
+    #[test]
+    fn hf_inference_estimate_accounts_for_weight_expansion_and_overhead() {
+        let estimate = estimate_hf_inference_memory(2 * 1024 * 1024 * 1024, 256 * 1024 * 1024);
+        assert_eq!(estimate, 6 * 1024 * 1024 * 1024);
+    }
+
+    #[test]
+    fn hf_inference_estimate_saturates_on_overflow() {
+        assert_eq!(estimate_hf_inference_memory(u64::MAX, 1), u64::MAX);
+    }
+
+    #[test]
+    fn hf_inference_budget_requires_safe_and_available_memory() {
+        assert!(check_hf_inference_budget(100, 100, 100).is_ok());
+        assert!(check_hf_inference_budget(101, 100, 200).is_err());
+        assert!(check_hf_inference_budget(101, 200, 100).is_err());
+    }
 }

@@ -1,5 +1,52 @@
 # Changelog
 
+## [0.9.0] - In development
+### Added
+- Separate local Hugging Face training-model registry at `training/models.json`; GGUF inference registry remains unchanged.
+- Register and list Llama/Qwen2 causal-LM model directories after revalidating config, tokenizer metadata, safetensors shards, and resource estimates.
+- Training preflight now resolves the selected base model from the HF training registry and rejects GGUF-only model IDs; model weight size is rechecked against registration.
+- Training workspace base-model selector now lists registered HF training models, with an explicit Add to training library action.
+### Changed
+- Training model registrations reference canonical local directories without copying or modifying large model files. Moving/deleting the source directory invalidates the registration.
+- Model-aware training-data tokenization preview using the selected HF tokenizer and model-provided Jinja chat template, with assistant-only loss masks, explicit left truncation, and sample/token safety caps.
+- Tauri command and Training UI action to preview token counts, trainable assistant tokens, skipped samples, and truncations.
+- Tokenization preview now consumes the exact verified in-memory dataset snapshot, avoiding a second read after checksum validation.
+- Added tokenizer regression tests proving assistant-only loss masks and that left truncation retains assistant targets.
+- Pinned candidate CPU LoRA SFT and data dependencies: `harpia-train 0.3.0` and `harpia-data 0.3.0`.
+- Read-only Hugging Face training-model inspection for Llama/Qwen2 causal-LM directories with tokenizer metadata and safetensors shards.
+- Conservative CPU fine-tuning memory estimate checked against the selected resource profile and currently available memory.
+- Prepared JSONL parser wired into dataset preflight after manifest checksum/size verification. It validates schema version, UTF-8, conversation IDs, user/assistant roles, non-empty bounded message text, dataset/line/count caps, and manifest count consistency.
+- Dataset source/prepared artifact sizes are checked against manifest metadata and hard byte caps before reading the files into memory.
+- Parser tests for multiple records and turns, CRLF boundaries, missing assistant targets, unsupported roles, empty assistant content, malformed JSON, and empty input.
+- Updated README, architecture guide, changelog, and the 0.9.0 update dump as the branch evolved.
+
+### CPU LoRA execution
+- Added start_training, get_training_job, and cancel_training Tauri commands. A single CPU training job runs on a dedicated background thread; concurrent jobs are rejected.
+- Start revalidates the saved plan, dataset manifest/checksums and prepared JSONL, registered Hugging Face model, tokenizer, chat template, and conservative memory gate before training.
+- Rebuilds assistant-only tokenized samples and calls Harpia 0.3.0 train_lora_sft with configured learning rate, gradient accumulation, sequence length, cosine schedule, clipping, and CPU backend.
+- UI polls live epoch/step/progress/loss and supports cancellation between epoch checkpoints. Cancellation is not immediate during an optimizer step or epoch.
+- Harpia writes resumable epoch checkpoint state and PEFT adapter files to training/runs/<plan-id>; Sia verifies required adapter/config/report files before marking a run completed.
+- Restarting a cancelled or failed plan resumes from the last available Harpia checkpoint. Adapter loading into GGUF chat is not included.
+
+### Backend findings and limitations
+- Harpia documents Llama/Qwen2 decoder SFT using tokenized samples with assistant-only loss masks and a progress callback.
+- Source inspection of Harpia 0.3.0 LoRA implementation shows configured LoRA dropout is passed into the training decoder and optimizer state is saved/restored at epoch boundaries. This conflicts with the crate-level overview, so Sia needs dependency-level regression tests before exposing guarantees.
+- Harpia's `stop_after` is epoch-granular, not immediate mid-batch cancellation.
+- Harpia 0.3.0 exposes `harpia_local::TextGenerator::load_with_adapter`; Sia integrates this as a separate CPU/F32 Hugging Face + LoRA Chat backend while retaining the existing `llama-rs` GGUF path.
+- No persistent token cache is implemented; tokenized samples are held in memory for a training job. Real-model smoke tests and packaged desktop validation remain pending.
+- The model memory estimate is heuristic and cannot guarantee that training will fit, especially on 4 GB systems. CI run 49829792371 caught one additional rustfmt layout difference in the message conversion iterator; corrected in commit 5a1cb73cc965686a3299056753ca9ee62f2dea84. A newer CI run must validate the full tokenization implementation. CI run 49830374944 found one final rustfmt expansion in the long-conversation test fixture; corrected in commit ff1ec9056b33aed123becdeb06c3e8b3ff17e783. CI run 49830087988 also caught import-list wrapping; the exact rustfmt layout is now committed in 148c3ae7f9ea31228ab3ea736af2e3d629f8eb17. CI run 49830644129 found the same required expansion for the short assistant-mask test message literals; corrected in commit d7c8fa61b0ebf962c03a81d7dc43c9609ed4bb5a.
+
+### Verification
+- CI run **49830920644** for the tokenizer implementation passed frontend syntax and Windows/Ubuntu `cargo fmt --check`; Windows and Ubuntu Rust tests were still running at last poll, and Cargo checks had not started.
+- CI run **49831422194** for the latest branch head is in progress. Its frontend syntax and Rust formatting/test/Cargo results are not yet confirmed.
+- Earlier runs failed at rustfmt during iterative development; each identified formatting difference was corrected and documented. No successful Rust test result, Cargo check, real-model training, or adapter inference smoke test is claimed.
+
+
+### Hugging Face runtime test correction (2026-12-24)
+- Latest cross-platform CI reached and executed all 44 Rust unit tests; frontend syntax and Rust formatting passed on Windows and Ubuntu.
+- One deterministic tiny-Qwen2 generation test failed because its fixture supplied only a user message, while the new runtime correctly requires a system message followed by the current user message. This was a test-fixture mismatch, not a model-runtime failure.
+- Updated the fixture to provide the required system + user message sequence. Fresh CI must confirm the correction; no successful rerun is claimed yet.
+
 ## [0.8.0] - In development
 ### Added
 - Training workspace for selecting an integrity-verified prepared dataset and a locally managed GGUF base model.
@@ -166,3 +213,80 @@
 [0.3.0]: https://github.com/dontditchmitch/Sia/releases/tag/v0.3.0
 [0.2.0]: https://github.com/dontditchmitch/Sia/releases/tag/v0.2.0
 [0.1.0]: https://github.com/dontditchmitch/Sia/releases/tag/v0.1.0
+
+
+### CI and recovery follow-up (2026-12-22)
+- CI now triggers on pushes to `0.9.0-cpu-lora-training` as well as `main`; pull requests targeting `main` remain covered.
+- Run **51163404962** reached Windows and Ubuntu jobs but failed before Rust tests/Cargo checks because `training.rs` was syntactically truncated during a formatting-only file update. Restored the missing test and model-inspection sections in commit `ee4ff7d`; a fresh CI run is required.
+- Frontend syntax passed in run **51163404962**. Rust tests and Cargo checks were skipped; no passing Rust validation is claimed.
+- Persisted the selected resource profile with each training plan and re-evaluate its safe memory budget at start time; legacy plan files default to the balanced profile.
+
+### Source recovery correction (2026-12-22)
+- The first restoration of `training.rs` still omitted the closing fields and delimiters of `inspect_training_model`, so the fresh Windows and Ubuntu runs failed at `cargo fmt` before tests or Cargo checks.
+- Restored the exact function tail from the preceding verified branch revision in commit `fbeae08`. Fresh CI is required; Rust validation remains unconfirmed.
+
+### Rust formatting follow-up (2026-12-22)
+- The corrected source parsed, but CI's formatting check found two rustfmt-only differences in `training.rs` (an extra blank line and a wrapped mutex-lock expression). Both were corrected in commit `2bda04b`.
+- The latest CI run had frontend syntax passing; Rust tests and Cargo checks were skipped because formatting failed. A fresh run against `2bda04b` is required.
+
+### Cross-platform CI verification (2026-12-22)
+- GitHub Actions run **51176520044** completed successfully for PR #6 at head `42c441bf37b8064d546d71cd4e6844484188dc2a`.
+- Frontend syntax, Windows and Ubuntu `cargo fmt --check`, Rust unit tests, and Cargo application checks all passed.
+- This resolves the formatting/source-recovery CI failures recorded above. It does not validate a packaged desktop build, actual CPU training against a real Hugging Face model, adapter inference, or checkpoint recovery at runtime.
+- PR #6 remains a draft; no merge to `main` was performed.
+
+### Hugging Face inference foundation (2026-12-22)
+- Added pinned `harpia-local 0.3.0` dependency and an isolated CPU Hugging Face inference wrapper supporting Llama/Qwen2 base directories with optional PEFT LoRA adapter loading.
+- Added validation for canonical model/adapter directories, required adapter artifacts, chat-template rendering, tokenization, and bounded generation length.
+- Added tiny Qwen2 CPU runtime tests for load/generation and invalid adapter/request handling. These tests await CI on the new commits.
+- The runtime wrapper was initially isolated; the subsequent Chat integration is recorded below. Real trained-adapter validation remains outstanding.
+
+### Completed-adapter discovery (2026-12-22)
+- Added the `list_trained_adapters` Tauri command. It lists only training plans marked completed whose adapter configuration, adapter weights, and training report are present and non-empty.
+- Adapter paths are canonicalized and constrained to Sia's managed `training/runs` directory before being exposed to the frontend.
+- The discovery API is now used by the Chat adapter selector and load command. The timestamp currently exposed is the plan creation time, not a measured completion time.
+- CI for this change is pending.
+
+- Hardened completed-adapter discovery by canonicalizing each required artifact and rejecting symlinked files that resolve outside the run directory; added a unit test for missing, valid, and empty artifacts.
+
+### Unified GGUF / Hugging Face Chat integration (2026-12-22)
+- Replaced the single-engine inference payload with a backend enum that retains the existing llama-rs GGUF engine and can also hold the Harpia Hugging Face runtime.
+- Added Tauri commands to create adapter-bound conversations and load a registered Hugging Face base model with a completed LoRA adapter.
+- Chat now lists completed adapters, creates a conversation bound to the base-model and adapter IDs, and loads the selected backend. GGUF selection and loading remain available.
+- Conversation records now persist a backend discriminator and optional adapter ID. Existing records without these fields deserialize as GGUF conversations.
+- Hugging Face generation replays up to the latest 80 saved messages when context restoration is enabled; otherwise it starts from the system prompt plus the new message. Generation is bounded to 256 new tokens in the current Chat integration.
+- The integration is awaiting Windows/Ubuntu CI. A real trained-adapter smoke test and packaged desktop validation are still required before PR #6 can be considered merge-ready.
+
+- Added a regression test confirming legacy conversation JSON without backend/adapter fields defaults to the GGUF backend.
+- Follow-up CI passed frontend syntax, Ubuntu formatting/tests/build checks, and Windows formatting, but Windows tests exposed a path-normalization bug in completed-adapter artifact validation. The validator now canonicalizes the run directory before checking canonical artifact paths.
+- The follow-up CI runs for the path fix and documentation commits all passed: frontend syntax, Windows formatting/tests/Cargo check, and Ubuntu formatting/tests/Cargo check.
+- Added a Hugging Face CPU inference memory admission check: estimate FP32 weight expansion, adapter weights, and 1.5 GiB runtime overhead; compare against both safe profile budget and current available memory; repeat the check immediately before model loading. Added unit tests for estimate arithmetic, overflow saturation, and both budget boundaries.
+
+
+### Chat generation controls follow-up (2026-12-23)
+- Added a Chat setting for Hugging Face + LoRA maximum output tokens, default 256 and bounded to 16–2,048.
+- Passed the selected limit through the Tauri `send_message` command to Harpia generation; Rust validates the range independently of frontend validation.
+- Retained the Restore recent context toggle (up to 80 saved messages); documented that it is not a model context-window/token-budget control.
+- GGUF generation behavior remains unchanged and continues to use runtime defaults.
+
+
+### Token-aware Hugging Face context management (2026-12-23)
+- Detects the Hugging Face model's architectural context length from `config.json` (`max_position_embeddings`) and reports it in model status.
+- Measures the rendered prompt with the loaded model's tokenizer before generation.
+- Automatically removes the oldest saved user/assistant turns until prompt plus requested output fits; preserves the system prompt and current user message.
+- Rejects a request that still exceeds the context window after saved history is removed, with a diagnostic to shorten the message or reduce output length.
+- GGUF inference behavior is unchanged. This does not expand the model's context capacity.
+
+- CI follow-up (2026-12-23): initial context-management runs failed only at `cargo fmt --check`; frontend syntax passed, while Rust tests/Cargo checks were skipped. Applied the exact rustfmt layout correction in commit `16a53ba`. Fresh cross-platform CI is required.
+
+
+### Live Hugging Face context feedback (2026-12-23)
+- Hugging Face generation now returns prompt token usage, the detected context-window length, and the number of oldest saved turns trimmed to fit the request.
+- Chat displays `prompt tokens / context tokens` after a successful HF generation and reports whether history was automatically trimmed.
+- Added validation that restored history begins with the system message, ends with the current user message, and contains complete oldest user/assistant pairs before trimming; malformed role ordering returns a diagnostic.
+- `send_message` now returns a structured camelCase result for both backends. GGUF response text remains available as `text`; HF-only context metrics are null for GGUF.
+- Cross-platform CI for this change is pending. Real-model/adapter smoke testing remains outstanding.
+
+- Follow-up review made role-boundary checks borrow role values rather than moving them from messages; architecture and README status text was also synchronized with the already-integrated Hugging Face backend. CI for the complete context-feedback update remains pending.
+
+- CI on the initial context-feedback commits failed at `cargo fmt --check` on both Windows and Ubuntu. Frontend syntax passed; Rust tests and Cargo checks were skipped by the workflow gate. Applied the exact rustfmt line-wrapping changes in `006e094` and `69a09b0`; fresh CI is required before considering the update validated.

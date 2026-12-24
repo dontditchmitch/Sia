@@ -175,6 +175,7 @@ const modelImportButton = document.querySelector("#import-model");
 const modelRefreshButton = document.querySelector("#refresh-models");
 const modelImportStatus = document.querySelector("#model-import-status");
 const chatModelSelect = document.querySelector("#chat-model-select");
+const chatAdapterSelect = document.querySelector("#chat-adapter-select");
 const loadChatModelButton = document.querySelector("#load-chat-model");
 const unloadChatModelButton = document.querySelector("#unload-chat-model");
 const chatModelStatus = document.querySelector("#chat-model-status");
@@ -186,9 +187,11 @@ const conversationSelect = document.querySelector("#conversation-select");
 const newConversationButton = document.querySelector("#new-conversation");
 const conversationNote = document.querySelector("#conversation-note");
 const restoreContextToggle = document.querySelector("#restore-context");
+const generationTokenLimit = document.querySelector("#generation-token-limit");
 let currentConversationId = null;
 let currentConversationModelId = null;
 let importedModels = [];
+let importedAdapters = [];
 
 function addChatMessage(role, content) {
   const message = document.createElement("article");
@@ -209,6 +212,7 @@ function updateChatAvailability(loaded) {
   unloadChatModelButton.disabled = !loaded;
   loadChatModelButton.disabled = loaded;
   chatModelSelect.disabled = loaded;
+  chatAdapterSelect.disabled = loaded;
 }
 
 function populateChatModels(models) {
@@ -228,6 +232,30 @@ function populateChatModels(models) {
     chatModelSelect.append(option);
   }
   loadChatModelButton.disabled = false;
+}
+
+function populateChatAdapters(adapters) {
+  importedAdapters = adapters;
+  chatAdapterSelect.replaceChildren();
+  const gguf = document.createElement("option");
+  gguf.value = "";
+  gguf.textContent = "Use selected GGUF model";
+  chatAdapterSelect.append(gguf);
+  for (const adapter of adapters) {
+    const option = document.createElement("option");
+    option.value = adapter.id;
+    option.textContent = `${adapter.name} · ${adapter.architecture} · ${adapter.baseModelName}`;
+    chatAdapterSelect.append(option);
+  }
+}
+
+async function refreshTrainedAdapters() {
+  try {
+    const adapters = await invoke("list_trained_adapters");
+    populateChatAdapters(adapters);
+  } catch (error) {
+    chatModelStatus.textContent = `Could not load trained adapters: ${String(error)}`;
+  }
 }
 
 function renderModelList(models) {
@@ -321,34 +349,63 @@ modelImportButton?.addEventListener("click", async () => {
 
 loadChatModelButton?.addEventListener("click", async () => {
   const modelId = chatModelSelect.value;
-  if (!modelId) return;
+  const adapterId = chatAdapterSelect.value;
+  const adapter = adapterId ? importedAdapters.find(item => item.id === adapterId) : null;
+  if (adapterId && !adapter) {
+    chatModelStatus.textContent = "The selected trained adapter is no longer available. Refresh and select it again.";
+    return;
+  }
+  if (!adapter && !modelId) return;
   loadChatModelButton.disabled = true;
   chatModelStatus.textContent = "Loading model into memory. This may take a while…";
   try {
-    if (currentConversationModelId && currentConversationModelId !== modelId) throw new Error("The selected conversation belongs to a different model. Create a new chat or choose a matching conversation.");
-    if (!currentConversationId) {
-      const model = importedModels.find(item => item.id === modelId);
-      if (!model) throw new Error("The selected model is no longer in the local library.");
-      await createConversationForModel(model.id, model.name);
+    if (adapter) {
+      if (currentConversationModelId && (currentConversationModelId !== adapter.baseModelId)) {
+        throw new Error("The selected conversation belongs to a different base model. Create a new chat or choose a matching conversation.");
+      }
+      if (!currentConversationId) {
+        const conversation = await invoke("create_hf_conversation", {
+          baseModelId: adapter.baseModelId,
+          adapterId: adapter.id,
+        });
+        await refreshConversations(conversation.id);
+        await renderConversation(conversation);
+      }
+      const status = await invoke("load_hf_model", {
+        baseModelId: adapter.baseModelId,
+        adapterId: adapter.id,
+        conversationId: currentConversationId,
+        restoreContext: restoreContextToggle.checked,
+        profile: profileSelect.value,
+      });
+      chatModelStatus.textContent = `Loaded ${status.modelName} · ${status.architecture} · ${status.backend}`;
+      conversationNote.textContent = "Hugging Face base model and trained adapter are bound to this saved conversation.";
+      updateChatAvailability(true);
+    } else {
+      if (currentConversationModelId && currentConversationModelId !== modelId) throw new Error("The selected conversation belongs to a different model. Create a new chat or choose a matching conversation.");
+      if (!currentConversationId) {
+        const model = importedModels.find(item => item.id === modelId);
+        if (!model) throw new Error("The selected model is no longer in the local library.");
+        await createConversationForModel(model.id, model.name);
+      }
+      const status = await invoke("load_model", {
+        modelId,
+        conversationId: currentConversationId,
+        restoreContext: restoreContextToggle.checked,
+      });
+      const restored = status.restoredTurns ?? 0;
+      const omitted = status.omittedTurns ?? 0;
+      conversationNote.textContent = restoreContextToggle.checked
+        ? `Restored ${restored} recent turns${omitted ? ` · ${omitted} older turns omitted by the context budget` : ""}.`
+        : "Context restoration is off. The model starts with a fresh context.";
+      chatModelStatus.textContent = `Loaded ${status.modelName} · ${status.architecture} · ${status.backend} · ${status.contextLength} context · ${restored} turns restored`;
+      updateChatAvailability(true);
     }
-    const status = await invoke("load_model", {
-      modelId,
-      conversationId: currentConversationId,
-      restoreContext: restoreContextToggle.checked,
-    });
-    const restored = status.restoredTurns ?? 0;
-    const omitted = status.omittedTurns ?? 0;
-    conversationNote.textContent = restoreContextToggle.checked
-      ? `Restored ${restored} recent turns${omitted ? ` · ${omitted} older turns omitted by the context budget` : ""}.`
-      : "Context restoration is off. The model starts with a fresh context.";
-    chatModelStatus.textContent = `Loaded ${status.modelName} · ${status.architecture} · ${status.backend} · ${status.contextLength} context · ${restored} turns restored`;
-    updateChatAvailability(true);
   } catch (error) {
     chatModelStatus.textContent = `Could not load model: ${String(error)}`;
     loadChatModelButton.disabled = false;
   }
 });
-
 unloadChatModelButton?.addEventListener("click", async () => {
   unloadChatModelButton.disabled = true;
   try {
@@ -378,12 +435,24 @@ chatForm?.addEventListener("submit", async (event) => {
   chatTranscript.scrollTop = chatTranscript.scrollHeight;
   try {
     if (!currentConversationId) throw new Error("Create or select a conversation before sending.");
-    const response = await invoke("send_message", { conversationId: currentConversationId, message });
+    const maxNewTokens = Number(generationTokenLimit.value);
+    if (!Number.isInteger(maxNewTokens) || maxNewTokens < 16 || maxNewTokens > 2048) {
+      throw new Error("Maximum new tokens must be a whole number from 16 to 2,048.");
+    }
+    const response = await invoke("send_message", { conversationId: currentConversationId, message, maxNewTokens });
     pending.remove();
     addChatMessage("user", message);
-    addChatMessage("assistant", response || "(The model returned an empty response.)");
+    addChatMessage("assistant", response.text || "(The model returned an empty response.)");
     await refreshConversations();
-    chatModelStatus.textContent = "Ready · CPU inference";
+    if (response.promptTokens != null && response.contextLength != null) {
+      const usage = `${response.promptTokens.toLocaleString()} / ${response.contextLength.toLocaleString()} context tokens`;
+      conversationNote.textContent = response.trimmedTurns
+        ? `${usage} · automatically trimmed ${response.trimmedTurns} oldest saved turn${response.trimmedTurns === 1 ? "" : "s"} to fit.`
+        : `${usage} · no saved turns trimmed.`;
+      chatModelStatus.textContent = "Ready · Hugging Face CPU inference";
+    } else {
+      chatModelStatus.textContent = "Ready · CPU inference";
+    }
   } catch (error) {
     pending.remove();
     chatInput.value = message;
@@ -431,6 +500,7 @@ async function renderConversation(conversation) {
     chatModelStatus.textContent = "Model unloaded to prevent mixing conversation context. Load the selected conversation's model to continue.";
   }
   chatModelSelect.value = conversation.modelId;
+  chatAdapterSelect.value = conversation.adapterId || "";
   conversationNote.textContent = "Saved transcript restored. Model context starts fresh when loaded; previous turns are not replayed.";
 }
 
@@ -485,14 +555,24 @@ conversationSelect?.addEventListener("change", async () => {
 newConversationButton?.addEventListener("click", async () => {
   newConversationButton.disabled = true;
   try {
+    const adapter = importedAdapters.find(item => item.id === chatAdapterSelect.value);
     const model = importedModels.find(item => item.id === chatModelSelect.value);
-    if (!model) throw new Error("Import and select a model before creating a conversation.");
+    if (!adapter && !model) throw new Error("Select an imported GGUF model or a completed trained adapter first.");
     const status = await invoke("get_model_status");
     if (status.loaded) {
       await invoke("unload_model");
       updateChatAvailability(false);
     }
-    await createConversationForModel(model.id, model.name);
+    if (adapter) {
+      const conversation = await invoke("create_hf_conversation", {
+        baseModelId: adapter.baseModelId,
+        adapterId: adapter.id,
+      });
+      await refreshConversations(conversation.id);
+      await renderConversation(conversation);
+    } else {
+      await createConversationForModel(model.id, model.name);
+    }
     chatModelStatus.textContent = "New conversation ready. Load its model to begin.";
   } catch (error) {
     conversationNote.textContent = `Could not create conversation: ${String(error)}`;
@@ -503,6 +583,7 @@ newConversationButton?.addEventListener("click", async () => {
 
 void (async () => {
   await refreshModels();
+  await refreshTrainedAdapters();
   await refreshConversations();
   await refreshChatStatus();
 })();
@@ -680,6 +761,7 @@ const trainingSequenceSelect = document.querySelector("#training-sequence");
 const createTrainingPlanButton = document.querySelector("#create-training-plan");
 const trainingPreflightStatus = document.querySelector("#training-preflight-status");
 const trainingPlanList = document.querySelector("#training-plan-list");
+let latestTrainingPlanId = "";
 
 function fillTrainingSelect(select, items, emptyLabel, labelFor) {
   const previous = select.value;
@@ -701,7 +783,7 @@ async function refreshTrainingSources() {
   try {
     const [datasets, models] = await Promise.all([
       invoke("list_datasets"),
-      invoke("list_models"),
+      invoke("list_training_models"),
     ]);
     const verified = datasets.filter(item => item.integrityValid);
     fillTrainingSelect(
@@ -713,7 +795,7 @@ async function refreshTrainingSources() {
     fillTrainingSelect(
       trainingModelSelect,
       models,
-      models.length ? "Choose an imported model" : "No imported models",
+      models.length ? "Choose a registered Hugging Face model" : "No registered training models",
       item => `${item.name} · ${item.architecture} · ${formatBytes(item.fileSizeBytes)}`,
     );
   } catch (error) {
@@ -800,7 +882,7 @@ createTrainingPlanButton?.addEventListener("click", async () => {
     batchSize: Number(document.querySelector("#training-batch").value),
     sequenceLength: Number(trainingSequenceSelect.value),
     learningRate: Number(document.querySelector("#training-learning-rate").value),
-    checkpointEverySteps: Number(document.querySelector("#training-checkpoint-interval").value),
+    checkpointEverySteps: 100, // Harpia checkpoints at epoch boundaries; this field is reserved.
   };
   if (!config.datasetId || !config.modelId) {
     trainingPreflightStatus.textContent = "Select both a verified prepared dataset and an imported base model.";
@@ -814,6 +896,9 @@ createTrainingPlanButton?.addEventListener("click", async () => {
       profile: profileSelect.value,
       config,
     });
+    latestTrainingPlanId = plan.id;
+    document.querySelector("#start-training").disabled = !plan.likelyToFit;
+    document.querySelector("#training-job-status").textContent = plan.likelyToFit ? "Plan is ready. Start CPU LoRA training when you are ready." : "Training is blocked by the current memory estimate.";
     trainingPreflightStatus.replaceChildren();
     const heading = document.createElement("strong");
     heading.className = plan.likelyToFit ? "fit-positive" : "fit-warning";
@@ -858,7 +943,216 @@ createTrainingPlanButton?.addEventListener("click", async () => {
   }
 });
 
+
+let activeTrainingJobId = "";
+let trainingPollTimer = 0;
+
+function renderTrainingJob(job) {
+  const target = document.querySelector("#training-job-status");
+  target.replaceChildren();
+  const heading = document.createElement("strong");
+  heading.textContent = `${job.status.toUpperCase()} · ${job.progressPercent}%`;
+  target.append(heading);
+  for (const [label, value] of [
+    ["Epoch", `${job.epoch}/${job.epochs}`],
+    ["Step", `${job.step}/${job.totalSteps}`],
+    ["Latest loss", job.loss == null ? "—" : Number(job.loss).toFixed(5)],
+    ["Adapter output", job.outputDirectory],
+    ["Status", job.message],
+  ]) {
+    const row = document.createElement("div");
+    row.className = "hardware-row";
+    const key = document.createElement("span");
+    key.textContent = label;
+    const detail = document.createElement("strong");
+    detail.textContent = value;
+    row.append(key, detail);
+    target.append(row);
+  }
+  const running = ["queued", "preparing", "running"].includes(job.status);
+  document.querySelector("#cancel-training").disabled = !running;
+  document.querySelector("#start-training").disabled = running || !latestTrainingPlanId;
+  if (!running && trainingPollTimer) {
+    window.clearInterval(trainingPollTimer);
+    trainingPollTimer = 0;
+    void refreshTrainingPlans();
+    void refreshTrainedAdapters();
+  }
+}
+
+async function pollTrainingJob() {
+  if (!activeTrainingJobId) return;
+  try {
+    const job = await invoke("get_training_job", { jobId: activeTrainingJobId });
+    renderTrainingJob(job);
+  } catch (error) {
+    document.querySelector("#training-job-status").textContent = "Could not read training job status: " + String(error);
+    if (trainingPollTimer) window.clearInterval(trainingPollTimer);
+    trainingPollTimer = 0;
+  }
+}
+
+document.querySelector("#start-training")?.addEventListener("click", async () => {
+  if (!latestTrainingPlanId) {
+    document.querySelector("#training-job-status").textContent = "Create a training plan first.";
+    return;
+  }
+  const button = document.querySelector("#start-training");
+  button.disabled = true;
+  document.querySelector("#training-job-status").textContent = "Starting CPU LoRA training…";
+  try {
+    const job = await invoke("start_training", { planId: latestTrainingPlanId });
+    activeTrainingJobId = job.jobId;
+    renderTrainingJob(job);
+    if (trainingPollTimer) window.clearInterval(trainingPollTimer);
+    trainingPollTimer = window.setInterval(pollTrainingJob, 1000);
+    await pollTrainingJob();
+  } catch (error) {
+    button.disabled = false;
+    document.querySelector("#training-job-status").textContent = "Could not start training: " + String(error);
+  }
+});
+
+document.querySelector("#cancel-training")?.addEventListener("click", async () => {
+  if (!activeTrainingJobId) return;
+  const button = document.querySelector("#cancel-training");
+  button.disabled = true;
+  try {
+    const job = await invoke("cancel_training", { jobId: activeTrainingJobId });
+    renderTrainingJob(job);
+  } catch (error) {
+    document.querySelector("#training-job-status").textContent = "Could not request cancellation: " + String(error);
+  }
+});
+
 document.querySelector("#refresh-training-plans")?.addEventListener("click", refreshTrainingPlans);
 document.querySelector("#refresh-training-inputs")?.addEventListener("click", refreshTrainingSources);
 void refreshTrainingSources();
 void refreshTrainingPlans();
+
+
+const inspectTrainingModelButton = document.querySelector("#inspect-training-model");
+const trainingModelInspection = document.querySelector("#training-model-inspection");
+inspectTrainingModelButton?.addEventListener("click", async () => {
+  const path = document.querySelector("#training-model-directory").value.trim();
+  if (!path) {
+    trainingModelInspection.textContent = "Enter the full path to a Hugging Face model directory.";
+    return;
+  }
+  inspectTrainingModelButton.disabled = true;
+  trainingModelInspection.textContent = "Checking architecture, tokenizer files, safetensors weights, and available memory…";
+  try {
+    const result = await invoke("inspect_training_model", { path, profile: profileSelect.value });
+    trainingModelInspection.replaceChildren();
+    const heading = document.createElement("strong");
+    heading.className = result.likelyToFit ? "fit-positive" : "fit-warning";
+    heading.textContent = result.likelyToFit ? "Supported model · within estimated memory budget" : "Supported architecture · blocked by memory estimate";
+    trainingModelInspection.append(heading);
+    for (const [label, value] of [
+      ["Architecture", result.modelType + (result.architectures.length ? " · " + result.architectures.join(", ") : "")],
+      ["Safetensors shards", String(result.tensorFileCount)],
+      ["Weight files", formatBytes(result.tensorBytes)],
+      ["Tokenizer files", formatBytes(result.tokenizerBytes)],
+      ["Estimated CPU training memory", formatBytes(result.estimatedTrainingMemoryBytes)],
+      ["Safe memory budget", formatBytes(result.safeMemoryBudgetBytes)],
+      ["Available memory", formatBytes(result.availableMemoryBytes)],
+      ["Directory", result.path],
+    ]) {
+      const row = document.createElement("div");
+      row.className = "hardware-row";
+      const key = document.createElement("span");
+      key.textContent = label;
+      const detail = document.createElement("strong");
+      detail.textContent = value;
+      row.append(key, detail);
+      trainingModelInspection.append(row);
+    }
+    for (const warningText of result.warnings) {
+      const warning = document.createElement("p");
+      warning.className = "muted small-note";
+      warning.textContent = warningText;
+      trainingModelInspection.append(warning);
+    }
+  } catch (error) {
+    trainingModelInspection.textContent = "Training model inspection failed: " + String(error);
+  } finally {
+    inspectTrainingModelButton.disabled = false;
+  }
+});
+
+const registerTrainingModelButton = document.querySelector("#register-training-model");
+registerTrainingModelButton?.addEventListener("click", async () => {
+  const path = document.querySelector("#training-model-directory").value.trim();
+  if (!path) {
+    trainingModelInspection.textContent = "Inspect a Hugging Face model directory before registering it.";
+    return;
+  }
+  const name = window.prompt("Name this training model (optional):", "");
+  if (name === null) return;
+  registerTrainingModelButton.disabled = true;
+  trainingModelInspection.textContent = "Revalidating model files and adding the directory to the local training library…";
+  try {
+    const record = await invoke("register_training_model", {
+      path, name, profile: profileSelect.value,
+    });
+    trainingModelInspection.textContent = `Registered ${record.name} (${record.architecture}). Training plans will now validate this Hugging Face directory independently of GGUF chat models.`;
+    await refreshTrainingSources();
+    trainingModelSelect.value = record.id;
+  } catch (error) {
+    trainingModelInspection.textContent = "Could not register training model: " + String(error);
+  } finally {
+    registerTrainingModelButton.disabled = false;
+  }
+});
+
+const previewTrainingDataButton = document.querySelector("#preview-training-data");
+const trainingDataPreview = document.querySelector("#training-data-preview");
+previewTrainingDataButton?.addEventListener("click", async () => {
+  const datasetId = trainingDatasetSelect.value;
+  const modelPath = document.querySelector("#training-model-directory").value.trim();
+  const sequenceLength = Number(trainingSequenceSelect.value);
+  if (!datasetId || !modelPath) {
+    trainingDataPreview.textContent = "Choose a prepared dataset and enter a Hugging Face model directory first.";
+    return;
+  }
+  previewTrainingDataButton.disabled = true;
+  trainingDataPreview.textContent = "Loading the model tokenizer and chat template, then building assistant-only token masks…";
+  try {
+    const result = await invoke("preview_training_data", { datasetId, modelPath, sequenceLength });
+    trainingDataPreview.replaceChildren();
+    const heading = document.createElement("strong");
+    heading.className = "fit-positive";
+    heading.textContent = "Tokenization preview completed";
+    trainingDataPreview.append(heading);
+    for (const [label, value] of [
+      ["Conversations", result.conversations.toLocaleString()],
+      ["Training samples", result.tokenizedSamples.toLocaleString()],
+      ["Assistant target tokens", result.trainableTokens.toLocaleString()],
+      ["Total retained tokens", result.totalTokens.toLocaleString()],
+      ["Truncated conversations", result.truncatedSamples.toLocaleString()],
+      ["Skipped without targets", result.skippedWithoutTargets.toLocaleString()],
+      ["Tokenizer vocabulary", result.tokenizerVocabSize.toLocaleString()],
+      ["Chat template", result.templateSource],
+      ["Sequence length", String(result.sequenceLength)],
+    ]) {
+      const row = document.createElement("div");
+      row.className = "hardware-row";
+      const key = document.createElement("span");
+      key.textContent = label;
+      const detail = document.createElement("strong");
+      detail.textContent = value;
+      row.append(key, detail);
+      trainingDataPreview.append(row);
+    }
+    for (const warningText of result.warnings) {
+      const note = document.createElement("p");
+      note.className = "muted small-note";
+      note.textContent = warningText;
+      trainingDataPreview.append(note);
+    }
+  } catch (error) {
+    trainingDataPreview.textContent = "Training-data tokenization preview failed: " + String(error);
+  } finally {
+    previewTrainingDataButton.disabled = false;
+  }
+});

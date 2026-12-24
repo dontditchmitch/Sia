@@ -9,6 +9,10 @@ use std::{
 use tauri::{AppHandle, Manager};
 
 pub const CONVERSATION_SCHEMA_VERSION: u32 = 1;
+
+fn default_backend() -> String {
+    "gguf".to_owned()
+}
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -26,6 +30,10 @@ pub struct Conversation {
     pub id: String,
     pub model_id: String,
     pub model_name: String,
+    #[serde(default = "default_backend")]
+    pub backend: String,
+    #[serde(default)]
+    pub adapter_id: Option<String>,
     pub title: String,
     pub created_at: u128,
     pub updated_at: u128,
@@ -38,6 +46,8 @@ pub struct ConversationSummary {
     pub id: String,
     pub model_id: String,
     pub model_name: String,
+    pub backend: String,
+    pub adapter_id: Option<String>,
     pub title: String,
     pub created_at: u128,
     pub updated_at: u128,
@@ -79,6 +89,14 @@ fn validate(conversation: &Conversation) -> Result<(), String> {
         || conversation.model_id.is_empty()
         || conversation.model_id.len() > 200
         || conversation.model_name.trim().is_empty()
+        || !matches!(conversation.backend.as_str(), "gguf" | "huggingface")
+        || (conversation.backend == "gguf" && conversation.adapter_id.is_some())
+        || (conversation.backend == "huggingface"
+            && conversation
+                .adapter_id
+                .as_deref()
+                .map(str::is_empty)
+                .unwrap_or(true))
         || conversation.model_name.len() > 200
         || conversation.title.len() > 200
         || conversation.messages.len() > 100_000
@@ -197,6 +215,48 @@ pub fn create_conversation(
         id: id.clone(),
         model_id,
         model_name,
+        backend: "gguf".to_owned(),
+        adapter_id: None,
+        title: "New conversation".to_owned(),
+        created_at: timestamp,
+        updated_at: timestamp,
+        messages: Vec::new(),
+    };
+    let path = file_path(&root(&app)?, &id)?;
+    write_atomic(&path, &conversation)?;
+    Ok(conversation)
+}
+
+#[tauri::command]
+pub fn create_hf_conversation(
+    app: AppHandle,
+    base_model_id: String,
+    adapter_id: String,
+) -> Result<Conversation, String> {
+    let models = crate::training::list_training_models(app.clone())?;
+    let model = models
+        .into_iter()
+        .find(|item| item.id == base_model_id)
+        .ok_or("The selected Hugging Face base model is not registered.")?;
+    let adapters = crate::training::list_trained_adapters(app.clone())?;
+    let adapter = adapters
+        .into_iter()
+        .find(|item| item.id == adapter_id && item.base_model_id == base_model_id)
+        .ok_or("The selected adapter is unavailable or belongs to a different base model.")?;
+
+    let timestamp = now_ms();
+    let id = format!(
+        "{timestamp}-{}-{}",
+        std::process::id(),
+        NEXT_ID.fetch_add(1, Ordering::Relaxed)
+    );
+    let conversation = Conversation {
+        schema_version: CONVERSATION_SCHEMA_VERSION,
+        id: id.clone(),
+        model_id: model.id,
+        model_name: model.name,
+        backend: "huggingface".to_owned(),
+        adapter_id: Some(adapter.id),
         title: "New conversation".to_owned(),
         created_at: timestamp,
         updated_at: timestamp,
@@ -242,6 +302,8 @@ pub fn list_conversations(app: AppHandle) -> Result<Vec<ConversationSummary>, St
             id: conversation.id,
             model_id: conversation.model_id,
             model_name: conversation.model_name,
+            backend: conversation.backend,
+            adapter_id: conversation.adapter_id,
             title: conversation.title,
             created_at: conversation.created_at,
             updated_at: conversation.updated_at,
@@ -320,6 +382,30 @@ mod tests {
     }
 
     #[test]
+    fn legacy_conversations_default_to_gguf_backend() {
+        let value = Conversation {
+            schema_version: CONVERSATION_SCHEMA_VERSION,
+            id: "legacy-chat".into(),
+            model_id: "model-legacy".into(),
+            model_name: "Legacy model".into(),
+            backend: "gguf".into(),
+            adapter_id: None,
+            title: "Legacy".into(),
+            created_at: 1,
+            updated_at: 1,
+            messages: Vec::new(),
+        };
+        let mut json = serde_json::to_value(value).unwrap();
+        let object = json.as_object_mut().unwrap();
+        object.remove("backend");
+        object.remove("adapterId");
+        let restored: Conversation = serde_json::from_value(json).unwrap();
+        assert_eq!(restored.backend, "gguf");
+        assert_eq!(restored.adapter_id, None);
+        assert!(validate(&restored).is_ok());
+    }
+
+    #[test]
     fn conversation_round_trip_and_title_update() {
         let root = temp_root();
         fs::create_dir_all(&root).unwrap();
@@ -329,6 +415,8 @@ mod tests {
             id: id.clone(),
             model_id: "model-1".into(),
             model_name: "Tiny model".into(),
+            backend: "gguf".into(),
+            adapter_id: None,
             title: "New conversation".into(),
             created_at: now_ms(),
             updated_at: now_ms(),
@@ -361,6 +449,8 @@ mod tests {
             id: "bad-role".into(),
             model_id: "m".into(),
             model_name: "Model".into(),
+            backend: "gguf".into(),
+            adapter_id: None,
             title: "Test".into(),
             created_at: 1,
             updated_at: 1,
