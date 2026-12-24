@@ -32,14 +32,20 @@
 - Harpia documents Llama/Qwen2 decoder SFT using tokenized samples with assistant-only loss masks and a progress callback.
 - Source inspection of Harpia 0.3.0 LoRA implementation shows configured LoRA dropout is passed into the training decoder and optimizer state is saved/restored at epoch boundaries. This conflicts with the crate-level overview, so Sia needs dependency-level regression tests before exposing guarantees.
 - Harpia's `stop_after` is epoch-granular, not immediate mid-batch cancellation.
-- Harpia 0.3.0 exposes `harpia_local::TextGenerator::load_with_adapter` to merge PEFT adapters into Hugging Face Llama/Qwen2 model directories. Sia has not integrated this runtime; the existing `llama-rs` chat path remains GGUF-based.
-- No persistent token cache is implemented; tokenized samples are held in memory for a training job. Real-model smoke tests, adapter inference tests, and CI verification of the new execution path remain pending.
+- Harpia 0.3.0 exposes `harpia_local::TextGenerator::load_with_adapter`; Sia integrates this as a separate CPU/F32 Hugging Face + LoRA Chat backend while retaining the existing `llama-rs` GGUF path.
+- No persistent token cache is implemented; tokenized samples are held in memory for a training job. Real-model smoke tests and packaged desktop validation remain pending.
 - The model memory estimate is heuristic and cannot guarantee that training will fit, especially on 4 GB systems. CI run 49829792371 caught one additional rustfmt layout difference in the message conversion iterator; corrected in commit 5a1cb73cc965686a3299056753ca9ee62f2dea84. A newer CI run must validate the full tokenization implementation. CI run 49830374944 found one final rustfmt expansion in the long-conversation test fixture; corrected in commit ff1ec9056b33aed123becdeb06c3e8b3ff17e783. CI run 49830087988 also caught import-list wrapping; the exact rustfmt layout is now committed in 148c3ae7f9ea31228ab3ea736af2e3d629f8eb17. CI run 49830644129 found the same required expansion for the short assistant-mask test message literals; corrected in commit d7c8fa61b0ebf962c03a81d7dc43c9609ed4bb5a.
 
 ### Verification
 - CI run **49830920644** for the tokenizer implementation passed frontend syntax and Windows/Ubuntu `cargo fmt --check`; Windows and Ubuntu Rust tests were still running at last poll, and Cargo checks had not started.
 - CI run **49831422194** for the latest branch head is in progress. Its frontend syntax and Rust formatting/test/Cargo results are not yet confirmed.
 - Earlier runs failed at rustfmt during iterative development; each identified formatting difference was corrected and documented. No successful Rust test result, Cargo check, real-model training, or adapter inference smoke test is claimed.
+
+
+### Hugging Face runtime test correction (2026-12-24)
+- Latest cross-platform CI reached and executed all 44 Rust unit tests; frontend syntax and Rust formatting passed on Windows and Ubuntu.
+- One deterministic tiny-Qwen2 generation test failed because its fixture supplied only a user message, while the new runtime correctly requires a system message followed by the current user message. This was a test-fixture mismatch, not a model-runtime failure.
+- Updated the fixture to provide the required system + user message sequence. Fresh CI must confirm the correction; no successful rerun is claimed yet.
 
 ## [0.8.0] - In development
 ### Added
