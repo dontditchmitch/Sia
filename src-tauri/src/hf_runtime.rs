@@ -186,7 +186,13 @@ mod tests {
 
         let runtime = HfRuntime::load(&model, None).unwrap();
         assert_eq!(runtime.base_model_path(), model.canonicalize().unwrap());
-        let reply = runtime.generate(&[Message::user("hello")], 4);
+        let reply = runtime.generate(
+            &[
+                Message::new(harpia_core::types::Role::System, "You are Sia."),
+                Message::user("hello"),
+            ],
+            4,
+        );
         assert!(reply.is_ok(), "CPU generation should complete: {reply:?}");
 
         std::fs::remove_dir_all(root).unwrap();
